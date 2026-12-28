@@ -1,6 +1,6 @@
 # Voice assistant
 
-Talk to DSH by voice: use a wake word or a shortcut to ask a question or give an instruction, then listen to the reply.
+Turn DSH into a voice companion that is always ready to talk: say a wake word or press the shortcut to ask questions and give instructions, hear replies stream aloud, and cut in naturally even on speakers. Follow-ups need no second wake word.
 
 ## Main features
 
