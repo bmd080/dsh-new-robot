@@ -1,6 +1,6 @@
 {
   "name": "dsh-new-robot",
-  "version": "0.1.0",
+  "version": "1.0.0-beta.1",
   "type": "module",
   "description": "Voice-first assistant for DSH: wake words, hands-free follow-ups, natural barge-in with WebRTC AEC3, a hidden voice agent, and spoken completion notices. macOS Apple Silicon; requires DSH Voice input and Read aloud.",
   "exports": {
