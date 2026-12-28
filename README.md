@@ -40,7 +40,7 @@
 
 - 作者：bmd080
 - 邮箱：[bmd080@163.com](mailto:bmd080@163.com)
-- 问题反馈：[GitHub Issues](https://github.com/bmd080/dsh-voice-loop/issues)
+- 问题反馈：[GitHub Issues](https://github.com/bmd080/dsh-new-robot/issues)
 - 微信群「DSH 语音助手」：
 
 ![DSH 语音助手微信群二维码](assets/wechat-group-qr.jpg)

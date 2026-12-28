@@ -39,11 +39,11 @@
   "author": "bmd080 <bmd080@163.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/bmd080/dsh-voice-loop.git"
+    "url": "git+https://github.com/bmd080/dsh-new-robot.git"
   },
-  "homepage": "https://github.com/bmd080/dsh-voice-loop#readme",
+  "homepage": "https://github.com/bmd080/dsh-new-robot#readme",
   "bugs": {
-    "url": "https://github.com/bmd080/dsh-voice-loop/issues"
+    "url": "https://github.com/bmd080/dsh-new-robot/issues"
   },
   "keywords": [
     "dsh-plugin",
