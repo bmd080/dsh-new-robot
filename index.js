@@ -571,13 +571,19 @@ export function apply(ctx, rawConfig = {}) {
     for (const sessionId of [...watches.keys()]) clearWatch(sessionId)
   }
 
-  const setWatch = (sessionId) => {
+  const setWatch = (sessionId, notifyOnly = false) => {
     clearWatch(sessionId)
-    voiceOriginSessions.add(sessionId)
-    const timer = setTimeout(() => { clearWatch(sessionId) }, 35 * 60 * 1000)
-    timer.unref?.()
+    // notifyOnly is a completion hook for commands handed to another session:
+    // the client returns to idle, and the host speaks a short completion notice
+    // when this voice-initiated turn ends. No timeout while the task runs.
+    if (!notifyOnly) voiceOriginSessions.add(sessionId)
+    let timer = null
+    if (!notifyOnly) {
+      timer = setTimeout(() => { clearWatch(sessionId) }, 35 * 60 * 1000)
+      timer.unref?.()
+    }
     watches.set(sessionId, {
-      lastAssistantId: null, sawUser: false, timer,
+      lastAssistantId: null, sawUser: false, timer, notifyOnly,
       pendingTurn: null, userRecord: null,
       lastAssistantText: '', lastAssistantMessageId: null, lastAssistantTime: null, lastAssistantSeq: null,
     })
@@ -654,6 +660,7 @@ export function apply(ctx, rawConfig = {}) {
       if (event.type !== 'turn/end') return
       const reason = event.data?.reason?.kind ?? 'unknown'
       let voiceReply = false
+      let notifyOnlyCompletion = false
       if (watch !== undefined && watch.sawUser) {
         const messageId = watch.lastAssistantId
         const turnNumber = Number(event.data?.turn)
@@ -676,16 +683,23 @@ export function apply(ctx, rawConfig = {}) {
             seq: watch.lastAssistantSeq,
           })
         }
+        const notifyOnly = watch.notifyOnly === true
         clearWatch(session.id)
-        voiceReply = true
-        broadcast({
-          type: 'reply',
-          sessionId: session.id,
-          messageId,
-          reason,
-          turn: event.data?.turn,
-          at: Date.now(),
-        })
+        if (notifyOnly) {
+          // Completion hook: the client is not waiting to read the full reply;
+          // the completion notice below (if enabled) speaks a short summary.
+          notifyOnlyCompletion = true
+        } else {
+          voiceReply = true
+          broadcast({
+            type: 'reply',
+            sessionId: session.id,
+            messageId,
+            reason,
+            turn: event.data?.turn,
+            at: Date.now(),
+          })
+        }
       } else if (watch !== undefined) {
         // The tail of an older turn queued before this voice prompt arrived.
         watch.lastAssistantId = null
@@ -700,7 +714,7 @@ export function apply(ctx, rawConfig = {}) {
       // read aloud in the UI. Treat it like any other background completion
       // so a stale/uncancelled watch doesn't suppress the spoken notice.
       const replyWillBeReadAloud = voiceReply && autoRead && session.id === activeSessionId
-      const wantsCompletionVoice = voiceOriginSessions.has(session.id) || explicitNotifySessions.has(session.id)
+      const wantsCompletionVoice = notifyOnlyCompletion || voiceOriginSessions.has(session.id) || explicitNotifySessions.has(session.id)
       voiceOriginSessions.delete(session.id)
       explicitNotifySessions.delete(session.id)
       if (voiceControl && completeNotifications && wantsCompletionVoice && reason === 'completed' && !replyWillBeReadAloud) {
@@ -1491,7 +1505,7 @@ export function apply(ctx, rawConfig = {}) {
     switch (payload?.action) {
       case 'watch':
         if (sessionId === null) { jsonResponse(res, 400, { ok: false, error: 'sessionId required' }); return }
-        setWatch(sessionId)
+        setWatch(sessionId, payload.notifyOnly === true)
         jsonResponse(res, 200, { ok: true })
         return
       case 'cancelWatch':

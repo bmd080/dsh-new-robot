@@ -77,7 +77,13 @@ DSH 的语音输入循环插件：唤醒词或全局热键 → 录音与识别 �
 ### 长任务与智能等待提示
 - `voiceChat` 不再保持长 HTTP 请求：记录用户输入后立即返回 `{ok:true, accepted:true, requestId}`，在后台执行隐藏 Agent 回合（或回退直答），完成后记录助手回复并广播 SSE `voiceHistory` 与 `voiceReply {requestId, ok, text|error}`。客户端先注册 `pendingVoiceReply` 再 POST，`onServerMessage` 收到匹配 `requestId` 的 `voiceReply` 后继续处理；取消时 `cancelActive` 会清掉等待。
 - 等待中的语音提示（`scheduleFillers`，仅在 `autoRead` 开启时）：1.3 秒还没有回复时若任务像查询（路由 `searchQuery` 非空或包含天气/新闻/查一下等关键词）说「好的，我查一下，请稍等。」，否则说「请等一下哦，可能需要一些时间。」；仍在等待则 15 秒说「还在处理中，请再稍等一会儿哦。」，45 秒说「这个任务比较花时间，还在处理中，请稍等。」。提示通过缓存 TTS 的 `speak` 播放；真实回复到达、取消或新一轮开始时 `clearFiller` 会停止提示音并清除定时器。
-- 超时预算：隐藏 Agent 单轮安全超时 30 分钟（`runVoiceAgentTurn`，超时后才回退直答）；客户端等待 `voiceReply` 40 分钟；单次 TTS 合成 60 秒；分句流式播放整体安全截止 10 分钟。提交到真实会话的语音回合等待计时由 5 分钟延长到 30 分钟，宿主 `watch` TTL 延长到 35 分钟。DSH 工具自身超时、权限审批/人工确认等仍按其自身规则生效；需要审批的长期任务建议点名进入对应工作区会话处理。
+- 超时预算：隐藏 Agent 单轮安全超时 30 分钟（`runVoiceAgentTurn`，超时后才回退直答）；客户端等待 `voiceReply` 40 分钟；单次 TTS 合成 60 秒；分句流式播放整体安全截止 10 分钟。当前会话/手动语音流程的等待计时延长到 30 分钟，普通 `watch` TTL 35 分钟；点名其他会话或新开会话则使用上文的无超时完成钩子。DSH 工具自身超时、权限审批/人工确认等仍按其自身规则生效；需要审批的长期任务建议点名进入对应工作区会话处理。
+
+### 其他会话的完成钩子（notifyOnly watch）
+- 点名其他会话（`session`）或要求新开会话（`new`）的语音指令：客户端 `submitRoutedTask` 先在目标会话安装 `watch { notifyOnly: true }` hook，再通过 composer 提交语音文本，随后**立即回到 idle**（`followUp:false`）——不再启动 30 分钟 `waitTimer`，也不监听 `reply` 朗读全文，不再持续跟踪会话。
+- 宿主 `setWatch(sessionId, notifyOnly)` 在这种模式下不设超时定时器，也不加入 `voiceOriginSessions`（避免把该会话里其他回合的完成误通知）；`watches` 仍是轻量的全局 `session/event` 订阅条目，等“紧跟新 user/message 的那个 turn”结束。
+- `turn/end` 时：若 `watch.notifyOnly` 为真，仍记录语音历史（用户语音 + 助手最终回复，供「对话记录」），但不广播 `reply`、不把 `voiceReply` 置真；以 `notifyOnlyCompletion` 触发既有的 `announceSessionCompletion`：在 `voiceControl` 与 `completeNotifications` 开启且 `reason === 'completed'` 时，生成简短摘要并广播 `completionNotice`（带 TTS 音频），客户端作为任务完成语音提醒播放。完整回复不朗读，可打开该会话查看；`completeNotifications` 关闭时只静默完成。
+- 钩子是宿主内存态：插件重载或应用退出会丢失未完成 hook（会话任务本身照常继续）；需要审批/人工确认的任务按 DSH 规则处理。点名「在当前会话里处理」或手动语音按钮仍走原有等待并朗读全文的路径（等待计时 30 分钟、普通 watch TTL 35 分钟）。
 
 ## 配置
 

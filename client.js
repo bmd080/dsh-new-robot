@@ -1676,8 +1676,66 @@ window.__ModuleLoader__.load({
           return
         }
         this.routeTitle = targetTitle
-        this.setState({ followUp: true })
-        this.beginWakeSubmission(command)
+        this.setState({ followUp: false })
+        void this.submitRoutedTask(command, this.attachment)
+      }
+
+      /**
+       * A command handed to another real DSH session uses a host-side completion
+       * hook: install the hook, submit the voice text, and return to idle. The
+       * client does not wait/track the session; the hook speaks a completion
+       * notice when the voice-initiated turn ends.
+       */
+      async submitRoutedTask(text, attachment) {
+        const value = typeof text === 'string' ? text.trim() : ''
+        if (value === '') return
+        const run = ++this.generation
+        this.setState({ phase: 'submitting', notice: null })
+        const fail = (key, detail) => {
+          if (run !== this.generation) return
+          this.setState({
+            phase: 'idle', followUp: false, chatPending: false,
+            notice: { key, ...(detail === undefined ? {} : { detail }) },
+          })
+        }
+        const viewBefore = (() => { try { return attachment.read() } catch { return undefined } })()
+        if (!viewBefore) { fail('notice.noSession'); return }
+        if (viewBefore.locked === true) { fail('notice.locked'); return }
+        if (typeof viewBefore.draft === 'string' && viewBefore.draft.trim() !== '') { fail('notice.draftNotEmpty'); return }
+        try {
+          const hooked = await this.postAction({ action: 'watch', sessionId: attachment.sessionId, notifyOnly: true })
+          if (!hooked?.ok) throw new Error(hooked?.error ?? 'watch failed')
+        } catch (error) {
+          fail('notice.hostUnavailable')
+          return
+        }
+        if (run !== this.generation || this.disposed || this.attachment?.sessionId !== attachment.sessionId) {
+          void this.postAction({ action: 'cancelWatch', sessionId: attachment.sessionId }).catch(() => {})
+          this.setState({ phase: 'idle', followUp: false, chatPending: false })
+          return
+        }
+        try {
+          const current = attachment.read()
+          if (!current || current.locked === true || typeof current.draft !== 'string' || current.draft.trim() !== '') {
+            void this.postAction({ action: 'cancelWatch', sessionId: attachment.sessionId }).catch(() => {})
+            this.setState({
+              phase: 'idle', followUp: false, chatPending: false,
+              notice: { key: current?.locked === true ? 'notice.locked' : 'notice.draftNotEmpty' },
+            })
+            return
+          }
+          current.inputActions.setDraft(value)
+          current.inputActions.submit()
+        } catch (error) {
+          void this.postAction({ action: 'cancelWatch', sessionId: attachment.sessionId }).catch(() => {})
+          try { attachment.read()?.inputActions.setDraft(value) } catch {}
+          fail('notice.hostUnavailable')
+          return
+        }
+        // Submitted and hooked. No waitTimer, no reply watch, no read-aloud of
+        // the full reply: return to idle and let the completion hook notify.
+        this.stopAwakeTimer()
+        this.setState({ phase: 'idle', followUp: false, chatPending: false, notice: null })
       }
 
       async startVoiceChat(command, voice, searchQuery = null) {
