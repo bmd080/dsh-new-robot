@@ -9,7 +9,7 @@
  * installed voice-input / read-aloud Remote APIs instead of private DOM.
  */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-voice-loop',
+  id: 'dsh-new-robot',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -3561,7 +3561,7 @@ window.__ModuleLoader__.load({
           name: 'conversation.composer.dock', id: 'voice-loop-status', order: 20, locale: NS,
         }, VoiceLoopDock))
         ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
-          name: 'plugins.row.config', key: '@local/dsh-voice-loop#voice-loop', locale: NS,
+          name: 'plugins.row.config', key: 'dsh-new-robot#voice-loop', locale: NS,
         }, VoiceLoopSettings))
       },
     }

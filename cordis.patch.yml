@@ -3,7 +3,7 @@
 # group.language 是唤醒后识别请求所用的语言提示：auto / zh / en / yue / ja / ko。
 - insert:
     - id: voice-loop
-      name: '@local/dsh-voice-loop'
+      name: 'dsh-new-robot'
       config:
         hotkey: option+space
         voiceprintHotkey: control+option+v

@@ -1,4 +1,4 @@
-// dsh-voice-loop global hotkey helper.
+// dsh-new-robot global hotkey helper.
 //
 // Registers the main Carbon hotkey (and optionally the voiceprint-enrolment
 // shortcut), and prints one JSON object per line on stdout. It needs no

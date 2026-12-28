@@ -1,5 +1,5 @@
 {
-  "name": "@local/dsh-voice-loop",
+  "name": "dsh-new-robot",
   "version": "0.1.0",
   "type": "module",
   "description": "语音助手 — wake-word and global-hotkey voice loop: recognize, submit to the current session, and read the reply aloud.",

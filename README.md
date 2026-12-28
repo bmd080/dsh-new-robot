@@ -1,4 +1,4 @@
-# 语音助手（dsh-voice-loop）
+# 语音助手（dsh-new-robot）
 
 DSH 的语音输入循环插件：唤醒词或全局热键 → 录音与识别 → 路由（语音助手直接对话／当前会话／指定会话／新会话）→ 朗读回复 → 15 秒连续追问，支持随时打断。
 
@@ -83,7 +83,7 @@ DSH 的语音输入循环插件：唤醒词或全局热键 → 录音与识别 �
 
 ## 浏览器端（client.js）
 
-- 槽位：`conversation.input.right`（id `voice-loop`）、`conversation.composer.dock`（id `voice-loop-status`）、`plugins.row.config`（key `@local/dsh-voice-loop#voice-loop`，打开组件配置页）。
+- 槽位：`conversation.input.right`（id `voice-loop`）、`conversation.composer.dock`（id `voice-loop-status`）、`plugins.row.config`（key `dsh-new-robot#voice-loop`，打开组件配置页）。
 - `voice-loop-status` 状态行现在是可点击按钮：点开 `role=menu` 快捷菜单，可开始/停止语音对话、切换 `autoRead` / `showStatusText` / `completeNotifications` / `voiceControl`、重新录入声纹、打开「对话记录」弹窗，或直接打开内嵌的 `VoiceLoopSettings` 设置弹窗。「对话记录」只汇总通过语音助手提交的语音输入及其对应回复（包括直接对话和转到其他会话执行的语音操作及结果），不包含普通打字聊天，也不回填旧会话日志中无法区分来源的历史消息。弹窗打开时，新问答通过 `voiceHistory` 推送实时追加，并显示「语音助手正在思考并回答…」的等待状态。弹窗外点或按 Escape 可关闭；语音控制关闭时状态行仍保留，可再打开同一菜单重新开启。状态图标使用插件的麦克风图标（`VoiceLoopStatusIcon`），带呼吸缩放和右侧声波闪动动画；`prefers-reduced-motion` 时静止。`showStatusText=false` 时只渲染该图标（仍带 `aria-label`、可点击，按钮宽 20px），其他状态文字和下拉箭头隐藏。`data-kind="error"` 时图标渐变色和声波改为红色，并使用更快的警告呼吸动画。
 - 快捷菜单和设置弹窗通过 `useDocumentPortal()` 挂到文档顶层，`position: fixed` 按入口按钮的 `getBoundingClientRect()` 定位（菜单 z-index 100000），因此能盖过右侧分栏；窗口缩放或滚动时菜单自动收起。
 - `ConversationController` 持有状态机（idle / starting / recording / transcribing / submitting / waiting / reading / awake 等）、SSE 订阅、watch 提交、朗读中止和设置快照。
