@@ -20,6 +20,7 @@
     "helper/voice-hotkey.swift",
     "assets",
     "README.md",
+    "README.en.md",
     "docs",
     "vendor",
     "LICENSE"
