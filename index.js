@@ -1735,13 +1735,11 @@ export function apply(ctx, rawConfig = {}) {
         return
       case 'getVoiceHistory':
         try {
-          const limit = Math.max(1, Math.min(200, Number(payload.limit) || 80))
+          const limit = Math.max(1, Math.min(200, Number(payload.limit) || 50))
           const offset = Math.max(0, Number(payload.offset) || 0)
-          const entries = [...voiceHistory].sort((a, b) => (a.time ?? 0) - (b.time ?? 0) || (a.seq ?? 0) - (b.seq ?? 0))
+          const entries = [...voiceHistory].sort((a, b) => (b.time ?? 0) - (a.time ?? 0) || (b.seq ?? 0) - (a.seq ?? 0))
           const total = entries.length
-          const end = Math.max(0, total - offset)
-          const start = Math.max(0, end - limit)
-          const page = entries.slice(start, end)
+          const page = entries.slice(offset, offset + limit)
           const sessionIds = [...new Set(page.map((entry) => entry.sessionId))]
           const titles = new Map()
           await Promise.all(sessionIds.map(async (sessionId) => {
@@ -1777,7 +1775,7 @@ export function apply(ctx, rawConfig = {}) {
             total,
             loaded: offset + messages.length,
             nextOffset: offset + messages.length,
-            hasMore: start > 0,
+            hasMore: offset + messages.length < total,
             messages,
           })
         } catch (error) {

@@ -3086,7 +3086,13 @@ window.__ModuleLoader__.load({
           const dockRef = React.useRef(null)
           const menuRef = React.useRef(null)
           const historyListRef = React.useRef(null)
-          const historyScrollToBottomRef = React.useRef(false)
+          const historyLoadingMoreRef = React.useRef(false)
+          const historyKeyOf = (message) => `${message.sessionId ?? ''}:${message.role}:${message.messageId ?? `seq:${message.seq ?? message.time}`}`
+          const historyCompareDesc = (left, right) => {
+            const time = Number(right.time ?? 0) - Number(left.time ?? 0)
+            if (time !== 0) return time
+            return Number(right.seq ?? 0) - Number(left.seq ?? 0)
+          }
 
           React.useEffect(() => {
             if (!menuOpen) return
@@ -3121,14 +3127,6 @@ window.__ModuleLoader__.load({
             return () => document.removeEventListener('keydown', closeOnEscape)
           }, [settingsOpen, historyOpen])
 
-          React.useEffect(() => {
-            if (!historyOpen || !historyData?.messages?.length) return
-            if (!historyScrollToBottomRef.current) return
-            historyScrollToBottomRef.current = false
-            const list = historyListRef.current
-            if (list) list.scrollTop = list.scrollHeight
-          }, [historyOpen, historyData])
-
           const historyRefreshStateRef = React.useRef({ open: false, loaded: 0, busy: false })
           historyRefreshStateRef.current = {
             open: historyOpen,
@@ -3142,32 +3140,33 @@ window.__ModuleLoader__.load({
             if (!current.open || current.busy) return
             const run = ++historyRefreshSeqRef.current
             const list = historyListRef.current
-            const nearBottom = list ? list.scrollHeight - list.scrollTop - list.clientHeight < 120 : true
+            const nearTop = list ? list.scrollTop < 40 : true
             const previousTop = list ? list.scrollTop : 0
-            void controller.postAction({ action: 'getVoiceHistory', offset: 0, limit: 80 }).then((result) => {
+            const previousHeight = list ? list.scrollHeight : 0
+            void controller.postAction({ action: 'getVoiceHistory', offset: 0, limit: 50 }).then((result) => {
               if (run !== historyRefreshSeqRef.current) return
               if (!historyRefreshStateRef.current.open) return
               if (!result?.ok || !Array.isArray(result.messages)) return
               setHistoryData((prev) => {
                 if (!prev) return result
-                const keyOf = (m) => `${m.sessionId ?? ''}:${m.role}:${m.messageId ?? `seq:${m.seq ?? m.time}`}`
-                const known = new Set(prev.messages.map(keyOf))
-                const fresh = result.messages.filter((m) => !known.has(keyOf(m)))
+                const known = new Set(prev.messages.map(historyKeyOf))
+                const fresh = result.messages.filter((m) => !known.has(historyKeyOf(m)))
                 const messages = fresh.length > 0
-                  ? [...prev.messages, ...fresh].sort((a, b) => (a.time ?? 0) - (b.time ?? 0))
+                  ? [...fresh, ...prev.messages].sort(historyCompareDesc)
                   : prev.messages
+                const total = Math.max(Number(result.total ?? 0), messages.length)
                 return {
                   ...prev, ...result, messages,
-                  total: Math.max(Number(result.total ?? 0), messages.length),
+                  total,
                   loaded: messages.length, nextOffset: messages.length,
-                  hasMore: messages.length < Math.max(Number(result.total ?? 0), messages.length),
+                  hasMore: messages.length < total,
                 }
               })
               window.setTimeout(() => {
                 const el = historyListRef.current
                 if (!el) return
-                if (nearBottom) el.scrollTop = el.scrollHeight
-                else el.scrollTop = previousTop
+                if (nearTop) el.scrollTop = 0
+                else el.scrollTop = previousTop + (el.scrollHeight - previousHeight)
               }, 60)
             }).catch(() => {})
           }, [state.historyRevision])
@@ -3224,9 +3223,10 @@ window.__ModuleLoader__.load({
             setHistoryError('')
             setHistoryMoreError('')
             try {
-              const result = await controller.postAction({ action: 'getVoiceHistory', offset: 0, limit: 80 })
+              const result = await controller.postAction({ action: 'getVoiceHistory', offset: 0, limit: 50 })
               if (!result?.ok) throw new Error(result?.error ?? '读取对话记录失败')
-              historyScrollToBottomRef.current = true
+              historyLoadingMoreRef.current = false
+              setHistoryLoadingMore(false)
               setHistoryData(result)
             } catch (error) {
               setHistoryData(null)
@@ -3238,31 +3238,40 @@ window.__ModuleLoader__.load({
 
           const loadMoreHistory = async () => {
             const current = historyData
-            if (!current || historyLoadingMore || current.hasMore !== true) return
+            if (!current || historyLoadingMoreRef.current || current.hasMore !== true) return
+            historyLoadingMoreRef.current = true
             setHistoryLoadingMore(true)
             setHistoryMoreError('')
-            const list = historyListRef.current
-            const previousHeight = list ? list.scrollHeight : 0
             try {
               const result = await controller.postAction({
-                action: 'getVoiceHistory', offset: current.messages.length, limit: 80,
+                action: 'getVoiceHistory', offset: current.messages.length, limit: 10,
               })
               if (!result?.ok) throw new Error(result?.error ?? '读取更早的对话失败')
               if (!Array.isArray(result.messages)) throw new Error('读取更早的对话失败')
               setHistoryData((prev) => {
                 if (!prev) return result
-                const messages = [...result.messages, ...prev.messages]
-                return { ...prev, ...result, messages, loaded: messages.length, nextOffset: messages.length }
+                const known = new Set(prev.messages.map(historyKeyOf))
+                const older = result.messages.filter((message) => !known.has(historyKeyOf(message)))
+                const messages = [...prev.messages, ...older]
+                const total = Math.max(Number(result.total ?? 0), messages.length)
+                return {
+                  ...prev, ...result, messages, total,
+                  loaded: messages.length, nextOffset: messages.length,
+                  hasMore: messages.length < total,
+                }
               })
-              window.setTimeout(() => {
-                const el = historyListRef.current
-                if (el) el.scrollTop += el.scrollHeight - previousHeight
-              }, 60)
             } catch (error) {
               setHistoryMoreError(errorMessage(error))
             } finally {
+              historyLoadingMoreRef.current = false
               setHistoryLoadingMore(false)
             }
+          }
+
+          const onHistoryScroll = (event) => {
+            const el = event.currentTarget
+            if (!historyData || historyData.hasMore !== true || historyLoadingMoreRef.current) return
+            if (el.scrollHeight - el.scrollTop - el.clientHeight <= 100) void loadMoreHistory()
           }
 
           const openHistory = () => {
@@ -3270,6 +3279,7 @@ window.__ModuleLoader__.load({
             setHistoryData(null)
             setHistoryError('')
             setHistoryMoreError('')
+            historyLoadingMoreRef.current = false
             setHistoryLoadingMore(false)
             setHistoryLoading(true)
             setHistoryOpen(true)
@@ -3503,24 +3513,25 @@ window.__ModuleLoader__.load({
                 ? h('div', { className: 'dsh-vl-history-status', 'data-kind': 'error', role: 'alert' }, historyError)
                 : historyMessages.length === 0 && !state.chatPending
                   ? h('div', { className: 'dsh-vl-history-status' }, '还没有语音对话记录。通过语音助手说出你的请求后，你的语音输入和助手回复会记录在这里。')
-                  : h('div', { className: 'dsh-vl-history-list', ref: historyListRef },
+                  : h('div', { className: 'dsh-vl-history-list', ref: historyListRef, onScroll: onHistoryScroll },
+                      state.chatPending
+                        ? h('div', { className: 'dsh-vl-history-item dsh-vl-history-pending', role: 'status' }, '语音助手正在思考并回答…')
+                        : null,
+                      ...historyMessages.map(renderHistoryItem),
                       historyData?.hasMore
                         ? h('div', { className: 'dsh-vl-history-more' },
                             h('button', {
                               type: 'button', className: 'dsh-vl-history-more-btn',
                               disabled: historyLoadingMore,
+                              title: '向下滚动会自动加载，每次 10 条',
                               onClick: () => { void loadMoreHistory() },
                             }, historyLoadingMore
-                              ? '正在读取更早的记录…'
+                              ? '正在加载更早的记录…'
                               : `加载更早的记录（还有 ${Math.max(0, historyData.total - historyMessages.length)} 条）`),
                             historyMoreError
                               ? h('div', { className: 'dsh-vl-history-more-error', role: 'alert' }, historyMoreError)
                               : null,
                           )
-                        : null,
-                      ...historyMessages.map(renderHistoryItem),
-                      state.chatPending
-                        ? h('div', { className: 'dsh-vl-history-item dsh-vl-history-pending', role: 'status' }, '语音助手正在思考并回答…')
                         : null,
                     ),
           )) : null
