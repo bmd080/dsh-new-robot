@@ -245,14 +245,34 @@ window.__ModuleLoader__.load({
   background: var(--dsw-alias-bg-base, #1b1b1b);
 }
 .dsh-vl-history-panel .dsh-vl-settings-head {
-  flex: none; margin: 0; padding: 14px 20px 12px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.2));
+  flex: none; margin: 0; padding: 14px 20px 8px;
 }
 .dsh-vl-history-panel .dsh-vl-dock-close {
   display: inline-flex; align-items: center; justify-content: center;
   width: 26px; height: 26px; padding: 0; border-radius: var(--dsw-radius-sm, 6px);
   font-size: 18px; line-height: 1; opacity: 0.65;
 }
+.dsh-vl-history-tabs {
+  flex: none; display: flex; align-items: center; gap: 22px; padding: 0 20px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.2));
+}
+.dsh-vl-history-tab {
+  position: relative; padding: 8px 0 9px; border: 0; background: transparent;
+  color: var(--dsw-alias-label-secondary, rgba(128, 128, 128, 0.9));
+  font: inherit; font-size: 13px; line-height: 20px; cursor: pointer;
+}
+.dsh-vl-history-tab:hover { color: var(--dsw-alias-label-primary, #eeeeee); }
+.dsh-vl-history-tab[aria-selected="true"] {
+  color: var(--dsw-alias-label-primary, #eeeeee); font-weight: 600;
+}
+.dsh-vl-history-tab[aria-selected="true"]::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -0.5px; height: 2px;
+  border-radius: 1px; background: var(--dsw-alias-brand-primary, #4477dd);
+}
+.dsh-vl-history-tab:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, #4477dd); outline-offset: 2px; border-radius: 4px;
+}
+.dsh-vl-history-tab-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dsh-vl-history-meta {
   flex: none; margin: 0; padding: 10px 20px 0;
   font-size: 12px; line-height: 18px; opacity: 1;
@@ -353,6 +373,82 @@ window.__ModuleLoader__.load({
 }
 .dsh-vl-history-more-btn:disabled { opacity: 0.6; cursor: default; }
 .dsh-vl-history-more-error { font-size: 12px; color: var(--dsw-alias-state-error-primary, #c74444); }
+.dsh-vl-history-trace-list {
+  flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
+  padding: 14px 20px 22px 24px; overscroll-behavior: contain;
+}
+.dsh-vl-history-trace-item {
+  position: relative; flex: none; padding: 0 0 18px 16px;
+  border-left: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.3));
+}
+.dsh-vl-history-trace-item:last-child { padding-bottom: 0; border-left-color: transparent; }
+.dsh-vl-history-trace-item::before {
+  content: ''; position: absolute; left: -4px; top: 5px; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--dsw-alias-brand-primary, #4477dd);
+  box-shadow: 0 0 0 3px var(--dsw-alias-bg-base, #1b1b1b);
+}
+.dsh-vl-history-trace-head {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  min-height: 20px; margin-bottom: 4px; font-size: 11px; line-height: 16px;
+  color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.8));
+}
+.dsh-vl-history-trace-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dsh-vl-history-trace-origin { color: inherit; }
+.dsh-vl-history-trace-status {
+  margin-left: auto; padding: 0 7px; border-radius: 999px;
+  border: 0.5px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.35));
+  line-height: 16px; color: var(--dsw-alias-state-warn-primary, #d49b2f);
+}
+.dsh-vl-history-trace-status[data-complete="true"] {
+  color: var(--dsw-alias-state-success-primary, #4ba564);
+}
+.dsh-vl-history-trace-duration { white-space: nowrap; }
+.dsh-vl-history-trace-step { display: flex; align-items: flex-start; gap: 10px; padding: 2px 0; }
+.dsh-vl-history-trace-label {
+  flex: none; width: 52px; font-size: 12px; line-height: 20px;
+  color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.8));
+}
+.dsh-vl-history-trace-text {
+  flex: 1; min-width: 0; font-size: 13px; line-height: 20px;
+  color: var(--dsw-alias-label-primary, #eeeeee); white-space: pre-wrap; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.dsh-vl-history-stats-panel {
+  flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
+  gap: 16px; padding: 14px 20px 22px; overscroll-behavior: contain;
+}
+.dsh-vl-history-stats-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+}
+.dsh-vl-history-stat {
+  min-width: 0; padding: 12px 14px; box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.25));
+  border-radius: var(--dsw-radius-lg, 12px);
+  background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.06));
+}
+.dsh-vl-history-stat-label {
+  font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.8));
+}
+.dsh-vl-history-stat-value {
+  margin-top: 4px; font-size: 22px; line-height: 28px; font-weight: 600;
+  color: var(--dsw-alias-label-primary, #eeeeee); font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.dsh-vl-history-stat-hint {
+  margin-top: 4px; font-size: 11px; line-height: 16px;
+  color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.75));
+}
+.dsh-vl-history-stats-foot {
+  display: flex; flex-wrap: wrap; gap: 6px 24px; padding-top: 14px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.25));
+  color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.8));
+  font-size: 12px; line-height: 18px;
+}
+.dsh-vl-history-stats-foot b { font-weight: 500; color: var(--dsw-alias-label-secondary, inherit); }
+@media (max-width: 680px) {
+  .dsh-vl-history-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dsh-vl-history-stat-value { font-size: 20px; line-height: 26px; }
+}
 @keyframes dsh-vl-jump-flash {
   0% { outline: 2px solid rgba(103, 199, 254, 0.85); background-color: rgba(103, 199, 254, 0.12); }
   100% { outline: 2px solid transparent; background-color: transparent; }
@@ -3083,6 +3179,10 @@ window.__ModuleLoader__.load({
           const [historyData, setHistoryData] = React.useState(null)
           const [historyLoadingMore, setHistoryLoadingMore] = React.useState(false)
           const [historyMoreError, setHistoryMoreError] = React.useState('')
+          const [historyTab, setHistoryTab] = React.useState('conversation')
+          const [historyInsights, setHistoryInsights] = React.useState(null)
+          const [historyInsightsLoading, setHistoryInsightsLoading] = React.useState(false)
+          const [historyInsightsError, setHistoryInsightsError] = React.useState('')
           const dockRef = React.useRef(null)
           const menuRef = React.useRef(null)
           const historyListRef = React.useRef(null)
@@ -3093,6 +3193,25 @@ window.__ModuleLoader__.load({
             if (time !== 0) return time
             return Number(right.seq ?? 0) - Number(left.seq ?? 0)
           }
+          const formatHistoryTime = (time, withYear = false) => {
+            if (!Number.isFinite(time)) return '—'
+            return new Date(time).toLocaleString('zh-CN', {
+              ...(withYear ? { year: 'numeric' } : {}),
+              month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+            })
+          }
+          const formatHistoryDuration = (ms) => {
+            if (!Number.isFinite(ms) || ms < 0) return '—'
+            if (ms < 1000) return `${Math.max(0, Math.round(ms))} 毫秒`
+            const seconds = Math.round(ms / 1000)
+            if (seconds < 60) return `${seconds} 秒`
+            const minutes = Math.floor(seconds / 60)
+            if (minutes < 60) return `${minutes} 分钟`
+            const hours = Math.floor(minutes / 60)
+            const rest = minutes % 60
+            return rest === 0 ? `${hours} 小时` : `${hours} 小时 ${rest} 分钟`
+          }
+          const formatHistoryCount = (value) => Number(value ?? 0).toLocaleString('zh-CN')
 
           React.useEffect(() => {
             if (!menuOpen) return
@@ -3168,6 +3287,13 @@ window.__ModuleLoader__.load({
                 if (nearTop) el.scrollTop = 0
                 else el.scrollTop = previousTop + (el.scrollHeight - previousHeight)
               }, 60)
+            }).catch(() => {})
+            void controller.postAction({ action: 'getVoiceHistoryInsights' }).then((result) => {
+              if (run !== historyRefreshSeqRef.current) return
+              if (!historyRefreshStateRef.current.open) return
+              if (!result?.ok) return
+              setHistoryInsights(result)
+              setHistoryInsightsError('')
             }).catch(() => {})
           }, [state.historyRevision])
 
@@ -3274,9 +3400,50 @@ window.__ModuleLoader__.load({
             if (el.scrollHeight - el.scrollTop - el.clientHeight <= 100) void loadMoreHistory()
           }
 
+          const loadHistoryInsights = async () => {
+            setHistoryInsightsLoading(true)
+            setHistoryInsightsError('')
+            try {
+              const result = await controller.postAction({ action: 'getVoiceHistoryInsights' })
+              if (!result?.ok) throw new Error(result?.error ?? '读取语音轨迹与统计失败')
+              setHistoryInsights(result)
+            } catch (error) {
+              setHistoryInsightsError(errorMessage(error))
+            } finally {
+              setHistoryInsightsLoading(false)
+            }
+          }
+
+          const selectHistoryTab = (tab) => {
+            setHistoryTab(tab)
+            if (tab !== 'conversation' && historyInsights === null && !historyInsightsLoading) {
+              void loadHistoryInsights()
+            }
+          }
+
+          const onHistoryTabKeyDown = (event) => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+            event.preventDefault()
+            const tabs = ['conversation', 'trace', 'stats']
+            let index = tabs.indexOf(historyTab)
+            if (event.key === 'ArrowLeft') index = (index + tabs.length - 1) % tabs.length
+            else if (event.key === 'ArrowRight') index = (index + 1) % tabs.length
+            else if (event.key === 'Home') index = 0
+            else index = tabs.length - 1
+            const next = tabs[index]
+            selectHistoryTab(next)
+            window.setTimeout(() => {
+              document.getElementById(`dsh-vl-history-tab-${next}`)?.focus()
+            }, 0)
+          }
+
           const openHistory = () => {
             setMenuOpen(false)
+            setHistoryTab('conversation')
             setHistoryData(null)
+            setHistoryInsights(null)
+            setHistoryInsightsError('')
+            setHistoryInsightsLoading(false)
             setHistoryError('')
             setHistoryMoreError('')
             historyLoadingMoreRef.current = false
@@ -3284,6 +3451,7 @@ window.__ModuleLoader__.load({
             setHistoryLoading(true)
             setHistoryOpen(true)
             void loadSessionHistory()
+            void loadHistoryInsights()
           }
 
           const jumpToHistoryMessage = (message) => {
@@ -3492,20 +3660,69 @@ window.__ModuleLoader__.load({
               onClick: () => jumpToHistoryMessage(message),
             }, ...children)
           }
-          const historyDialog = historyOpen ? h('div', {
-            key: 'history-backdrop', className: 'dsh-vl-settings-backdrop',
-            onMouseDown: (event) => { if (event.target === event.currentTarget) setHistoryOpen(false) },
-          }, h('div', {
-            className: 'dsh-vl-settings-panel dsh-vl-history-panel', role: 'dialog', 'aria-modal': true,
-            'aria-label': '对话记录',
+          const historyTabItems = [['conversation', '对话'], ['trace', '轨迹'], ['stats', '统计']]
+          const insightsErrorView = historyInsightsError !== '' && historyInsights === null
+            ? h('div', { className: 'dsh-vl-history-status', 'data-kind': 'error', role: 'alert' },
+                h('div', null, historyInsightsError),
+                h('button', {
+                  type: 'button', className: 'dsh-vl-history-more-btn', style: { marginTop: '10px' },
+                  onClick: () => { void loadHistoryInsights() },
+                }, '重试'),
+              )
+            : null
+          const trajectory = Array.isArray(historyInsights?.trajectory) ? historyInsights.trajectory : []
+          const stats = historyInsights?.stats ?? null
+          const traceItem = (item) => {
+            const completed = item.completed === true
+            const time = item.startTime ?? item.endTime ?? null
+            return h('article', { key: item.id, className: 'dsh-vl-history-trace-item' },
+              h('div', { className: 'dsh-vl-history-trace-head' },
+                h('span', { className: 'dsh-vl-history-trace-time' }, formatHistoryTime(time)),
+                item.local === true
+                  ? h('span', { className: 'dsh-vl-history-trace-origin' }, '语音助手对话')
+                  : h('span', { className: 'dsh-vl-history-session' }, `会话 · ${item.sessionTitle || item.sessionId}`),
+                h('span', {
+                  className: 'dsh-vl-history-trace-status', 'data-complete': completed ? 'true' : 'false',
+                }, completed ? '已回复' : '等待回复'),
+                Number.isFinite(item.durationMs)
+                  ? h('span', { className: 'dsh-vl-history-trace-duration' }, `耗时 ${formatHistoryDuration(item.durationMs)}`)
+                  : null,
+              ),
+              h('div', { className: 'dsh-vl-history-trace-step' },
+                h('span', { className: 'dsh-vl-history-trace-label' }, '你'),
+                h('div', {
+                  className: 'dsh-vl-history-trace-text',
+                  title: typeof item.userText === 'string' ? item.userText : '',
+                }, item.userText || '（未记录语音请求）'),
+              ),
+              h('div', { className: 'dsh-vl-history-trace-step' },
+                h('span', { className: 'dsh-vl-history-trace-label' }, '语音助手'),
+                h('div', {
+                  className: 'dsh-vl-history-trace-text',
+                  title: typeof item.replyText === 'string' ? item.replyText : '',
+                }, item.replyText || (completed ? '（无回复内容）' : '等待回复')),
+              ),
+            )
+          }
+          const statCard = (label, value, hint) => h('div', { key: label, className: 'dsh-vl-history-stat' },
+            h('div', { className: 'dsh-vl-history-stat-label' }, label),
+            h('div', { className: 'dsh-vl-history-stat-value' }, value),
+            hint ? h('div', { className: 'dsh-vl-history-stat-hint' }, hint) : null,
+          )
+          const historyTabBar = h('div', {
+            className: 'dsh-vl-history-tabs', role: 'tablist', 'aria-label': '对话记录视图',
+            onKeyDown: onHistoryTabKeyDown,
+          }, ...historyTabItems.map(([id, label]) => h('button', {
+            key: id, id: `dsh-vl-history-tab-${id}`, type: 'button', role: 'tab',
+            className: 'dsh-vl-history-tab', 'aria-selected': historyTab === id,
+            'aria-controls': `dsh-vl-history-panel-${id}`,
+            tabIndex: historyTab === id ? 0 : -1,
+            onClick: () => selectHistoryTab(id),
+          }, label)))
+          const conversationPanel = h('div', {
+            className: 'dsh-vl-history-tab-panel', role: 'tabpanel',
+            id: 'dsh-vl-history-panel-conversation', 'aria-labelledby': 'dsh-vl-history-tab-conversation',
           },
-            h('div', { className: 'dsh-vl-settings-head' },
-              h('span', null, '对话记录'),
-              h('button', {
-                type: 'button', className: 'dsh-vl-dock-close', 'aria-label': '关闭对话记录',
-                onClick: () => setHistoryOpen(false),
-              }, '×'),
-            ),
             h('div', { className: 'dsh-vl-history-meta' }, historyMeta),
             historyLoading
               ? h('div', { className: 'dsh-vl-history-status' }, '正在读取对话记录…')
@@ -3534,6 +3751,77 @@ window.__ModuleLoader__.load({
                           )
                         : null,
                     ),
+          )
+          const tracePanel = h('div', {
+            className: 'dsh-vl-history-tab-panel', role: 'tabpanel',
+            id: 'dsh-vl-history-panel-trace', 'aria-labelledby': 'dsh-vl-history-tab-trace',
+          },
+            h('div', { className: 'dsh-vl-history-meta' },
+              historyInsights === null
+                ? '语音交互轨迹 · 最新在前'
+                : `语音交互轨迹 · ${formatHistoryCount(trajectory.length)} 次请求 · 最新在前`),
+            historyInsightsLoading && historyInsights === null
+              ? h('div', { className: 'dsh-vl-history-status' }, '正在读取语音轨迹…')
+              : insightsErrorView !== null
+                ? insightsErrorView
+                : historyInsights === null
+                  ? h('div', { className: 'dsh-vl-history-status' }, '暂无语音轨迹')
+                  : trajectory.length === 0
+                    ? h('div', { className: 'dsh-vl-history-status' }, '还没有语音交互轨迹。')
+                    : h('div', { className: 'dsh-vl-history-trace-list' }, ...trajectory.map(traceItem)),
+          )
+          const statsPanel = h('div', {
+            className: 'dsh-vl-history-tab-panel', role: 'tabpanel',
+            id: 'dsh-vl-history-panel-stats', 'aria-labelledby': 'dsh-vl-history-tab-stats',
+          },
+            h('div', { className: 'dsh-vl-history-meta' },
+              stats === null
+                ? '语音交互统计'
+                : `语音交互统计 · 基于全部 ${formatHistoryCount(stats.totalEntries)} 条记录`),
+            historyInsightsLoading && stats === null
+              ? h('div', { className: 'dsh-vl-history-status' }, '正在汇总统计数据…')
+              : insightsErrorView !== null
+                ? insightsErrorView
+                : stats === null
+                  ? h('div', { className: 'dsh-vl-history-status' }, '暂无统计数据')
+                  : h('div', { className: 'dsh-vl-history-stats-panel' },
+                      h('div', { className: 'dsh-vl-history-stats-grid' },
+                        statCard('语音请求', formatHistoryCount(stats.requestCount), '你通过语音发起'),
+                        statCard('已回复', formatHistoryCount(stats.completedRequests),
+                          stats.requestCount > stats.completedRequests ? `未回复 ${stats.requestCount - stats.completedRequests}` : '全部已回复'),
+                        statCard('直接对话', formatHistoryCount(stats.directRequests), '由隐藏 Agent 回答'),
+                        statCard('跨会话任务', formatHistoryCount(stats.routedRequests), '交给你指定的会话'),
+                        statCard('关联会话', formatHistoryCount(stats.sessionCount), '不含语音助手直接对话'),
+                        statCard('活跃天数', formatHistoryCount(stats.activeDays), '按北京时间统计'),
+                        statCard('平均回复耗时',
+                          stats.averageLatencyMs === null ? '—' : formatHistoryDuration(stats.averageLatencyMs),
+                          '基于有完整时间戳的已回复请求'),
+                        statCard('记录总数', formatHistoryCount(stats.totalEntries), '用户与助手消息合计'),
+                      ),
+                      h('div', { className: 'dsh-vl-history-stats-foot' },
+                        h('span', null, h('b', null, '最早记录：'),
+                          stats.firstAt === null ? '—' : formatHistoryTime(stats.firstAt, true)),
+                        h('span', null, h('b', null, '最近记录：'),
+                          stats.lastAt === null ? '—' : formatHistoryTime(stats.lastAt, true)),
+                      ),
+                    ),
+          )
+          const historyDialog = historyOpen ? h('div', {
+            key: 'history-backdrop', className: 'dsh-vl-settings-backdrop',
+            onMouseDown: (event) => { if (event.target === event.currentTarget) setHistoryOpen(false) },
+          }, h('div', {
+            className: 'dsh-vl-settings-panel dsh-vl-history-panel', role: 'dialog', 'aria-modal': true,
+            'aria-label': '对话记录',
+          },
+            h('div', { className: 'dsh-vl-settings-head' },
+              h('span', null, '对话记录'),
+              h('button', {
+                type: 'button', className: 'dsh-vl-dock-close', 'aria-label': '关闭对话记录',
+                onClick: () => setHistoryOpen(false),
+              }, '×'),
+            ),
+            historyTabBar,
+            historyTab === 'conversation' ? conversationPanel : historyTab === 'trace' ? tracePanel : statsPanel,
           )) : null
 
           const overlays = [menu, settingsDialog, historyDialog].filter(Boolean)

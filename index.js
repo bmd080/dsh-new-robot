@@ -289,6 +289,112 @@ export function apply(ctx, rawConfig = {}) {
     return record
   }
 
+  const resolveVoiceSessionTitles = async (sessionIds) => {
+    const titles = new Map()
+    await Promise.all(sessionIds.map(async (sessionId) => {
+      let title = ''
+      const cached = voiceTitleCache.get(sessionId)
+      if (cached !== undefined && Date.now() - cached.at < 60000) {
+        title = cached.title
+      } else {
+        try {
+          const value = await ctx.sessionQuery.readTitle(sessionId)
+          title = typeof value?.title === 'string' ? value.title : (typeof value === 'string' ? value : '')
+        } catch {}
+        if (title !== '' || cached === undefined) voiceTitleCache.set(sessionId, { title, at: Date.now() })
+        else title = cached.title
+      }
+      titles.set(sessionId, title)
+    }))
+    return titles
+  }
+
+  const buildVoiceHistoryInsights = async () => {
+    const entries = [...voiceHistory].sort((a, b) => (a.time ?? 0) - (b.time ?? 0) || (a.seq ?? 0) - (b.seq ?? 0))
+    const turns = []
+    const pending = new Map()
+    let turnSeq = 0
+    for (const entry of entries) {
+      const turn = entry.turn ?? null
+      const pendingKey = turn !== null ? `${entry.sessionId}:${turn}` : entry.sessionId
+      if (entry.role === 'assistant') {
+        const current = pending.get(pendingKey)
+        if (current !== undefined) {
+          current.replyText = entry.text
+          current.replyTime = entry.time ?? null
+          current.endTime = entry.time ?? null
+          current.replyMessageId = entry.messageId ?? null
+          current.completed = true
+          pending.delete(pendingKey)
+        } else {
+          turns.push({
+            id: `turn-${++turnSeq}`,
+            sessionId: entry.sessionId,
+            turn,
+            startTime: null,
+            endTime: entry.time ?? null,
+            userText: '',
+            replyText: entry.text,
+            completed: true,
+            durationMs: null,
+            userMessageId: null,
+            replyMessageId: entry.messageId ?? null,
+          })
+        }
+        continue
+      }
+      if (entry.role !== 'user') continue
+      const item = {
+        id: `turn-${++turnSeq}`,
+        sessionId: entry.sessionId,
+        turn,
+        startTime: entry.time ?? null,
+        endTime: null,
+        userText: entry.text,
+        replyText: '',
+        completed: false,
+        durationMs: null,
+        userMessageId: entry.messageId ?? null,
+        replyMessageId: null,
+      }
+      turns.push(item)
+      pending.set(pendingKey, item)
+    }
+    for (const item of turns) {
+      if (item.completed && Number.isFinite(item.startTime) && Number.isFinite(item.endTime) && item.endTime >= item.startTime) {
+        item.durationMs = item.endTime - item.startTime
+      }
+    }
+    const realSessions = [...new Set(entries.filter((entry) => entry.sessionId !== VOICE_CHAT_SESSION_ID).map((entry) => entry.sessionId))]
+    const titles = await resolveVoiceSessionTitles(realSessions)
+    for (const item of turns) {
+      item.local = item.sessionId === VOICE_CHAT_SESSION_ID
+      item.sessionTitle = item.local ? '语音助手对话' : (titles.get(item.sessionId) || item.sessionId)
+    }
+    turns.sort((a, b) => (b.startTime ?? b.endTime ?? 0) - (a.startTime ?? a.endTime ?? 0) || (b.endTime ?? 0) - (a.endTime ?? 0))
+    const users = entries.filter((entry) => entry.role === 'user')
+    const completed = turns.filter((item) => item.completed)
+    const timed = completed.filter((item) => Number.isFinite(item.durationMs) && item.durationMs >= 0)
+    const times = entries.map((entry) => entry.time).filter((time) => Number.isFinite(time))
+    const activeDays = new Set(entries
+      .filter((entry) => Number.isFinite(entry.time))
+      .map((entry) => new Date(entry.time).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' }))).size
+    const directRequests = users.filter((entry) => entry.sessionId === VOICE_CHAT_SESSION_ID).length
+    const stats = {
+      totalEntries: entries.length,
+      requestCount: users.length,
+      completedRequests: completed.length,
+      directRequests,
+      routedRequests: users.length - directRequests,
+      sessionCount: realSessions.length,
+      activeDays,
+      averageLatencyMs: timed.length > 0 ? Math.round(timed.reduce((sum, item) => sum + item.durationMs, 0) / timed.length) : null,
+      firstAt: times.length > 0 ? Math.min(...times) : null,
+      lastAt: times.length > 0 ? Math.max(...times) : null,
+    }
+    return { stats, trajectory: turns }
+  }
+
   const loadVoiceAgentSessionId = () => {
     try {
       const data = JSON.parse(readFileSync(VOICE_AGENT_SESSION_PATH, 'utf8'))
@@ -1741,22 +1847,7 @@ export function apply(ctx, rawConfig = {}) {
           const total = entries.length
           const page = entries.slice(offset, offset + limit)
           const sessionIds = [...new Set(page.map((entry) => entry.sessionId))]
-          const titles = new Map()
-          await Promise.all(sessionIds.map(async (sessionId) => {
-            let title = ''
-            const cached = voiceTitleCache.get(sessionId)
-            if (cached !== undefined && Date.now() - cached.at < 60000) {
-              title = cached.title
-            } else {
-              try {
-                const value = await ctx.sessionQuery.readTitle(sessionId)
-                title = typeof value?.title === 'string' ? value.title : (typeof value === 'string' ? value : '')
-              } catch {}
-              if (title !== '' || cached === undefined) voiceTitleCache.set(sessionId, { title, at: Date.now() })
-              else title = cached.title
-            }
-            titles.set(sessionId, title)
-          }))
+          const titles = await resolveVoiceSessionTitles(sessionIds)
           const messages = page.map((entry) => ({
             role: entry.role,
             text: entry.text,
@@ -1778,6 +1869,14 @@ export function apply(ctx, rawConfig = {}) {
             hasMore: offset + messages.length < total,
             messages,
           })
+        } catch (error) {
+          jsonResponse(res, 200, { ok: false, error: error instanceof Error ? error.message : String(error) })
+        }
+        return
+      case 'getVoiceHistoryInsights':
+        try {
+          const insights = await buildVoiceHistoryInsights()
+          jsonResponse(res, 200, { ok: true, generatedAt: Date.now(), ...insights })
         } catch (error) {
           jsonResponse(res, 200, { ok: false, error: error instanceof Error ? error.message : String(error) })
         }
