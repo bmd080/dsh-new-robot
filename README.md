@@ -4,6 +4,41 @@ DSH 的语音输入循环插件：唤醒词或全局热键 → 录音与识别 �
 
 面向使用者的简明说明在 `docs/USAGE.zh.md`（英文：`docs/USAGE.md`），由 `locale/*.json` 的 `meta.detail` 指定为插件详情页。本文件是项目与实现说明。
 
+## 安装与使用
+
+### 环境要求
+
+- **macOS Apple Silicon**：`bin/voice-hotkey` 是 arm64 的 macOS 可执行文件，其他平台暂不支持。
+- **DSH 0.4.0-rc.1 或兼容版本**（见 `package.json` 的 `engines.dsh`）。
+- 启用 DSH 内置的 **「语音输入」** 与 **「朗读」** 插件，并准备好对应的识别/合成服务（本地或云端，视你的 DSH 配置而定）。
+- 需要实时查询（天气、新闻等）时，启用 DSH 的联网搜索能力。
+- 首次使用需要允许麦克风权限；声纹验证默认开启，可重新录入。
+
+### 安装步骤
+
+1. **插件市场上架后**：在 DSH 的 **插件 → Discover** 中搜索「语音助手 / Voice assistant」并安装启用。
+2. **本地目录安装**：在 DSH 打开 **插件 → 添加插件**，选择本仓库目录；或使用 DSH 的插件管理工具安装本包。
+3. 安装后打开 **插件 → 语音助手 → 包含的组件 → 配置 语音助手** 设置快捷键、唤醒词、声纹、自动朗读与任务完成语音提醒。详细使用方法见 [中文使用说明](docs/USAGE.zh.md) / [English guide](docs/USAGE.md)。
+4. 底部出现「请先唤醒· 或按 ⌥Space」后即可说唤醒词或按快捷键开始；首次使用会引导录入声纹。
+
+### 目录与数据
+
+- 语音示例与提示：`~/.dsh/voice-loop/voiceprint.json`（声纹）、`~/.dsh/voice-loop/conversation-history.json`（语音对话记录）、`~/.dsh/voice-loop/voice-agent-session.json`（隐藏语音 Agent 会话 ID）。
+- 模型文件：`~/.dsh/voice-loop/models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx`（约 38 MB，本地声纹推理）。
+- 语音助手自己的隐藏会话（`origin: "side"`）保存在 DSH 的会话存储中，但不会显示在工作区侧边栏，也不出现在会话路由候选中。
+- 数据默认只保存在本机；删除插件不会自动删除上述文件，可手动移除。
+
+### 作者与交流
+
+- 作者：bmd080
+- 邮箱：[bmd080@163.com](mailto:bmd080@163.com)
+- 问题反馈：[GitHub Issues](https://github.com/bmd080/dsh-voice-loop/issues)
+- 微信群「DSH 语音助手」：
+
+![DSH 语音助手微信群二维码](assets/wechat-group-qr.jpg)
+
+（微信群二维码可能过期或需要更新，可先通过邮件联系。）
+
 ## 技术栈
 
 - **DSH 插件框架**：Host 端是 Node.js（ESM）的 Cordis 插件；浏览器端经 DSH 的 Client 模块加载，用 React 的 `createElement` 编写组件并注册 UI 槽位。
@@ -23,7 +58,8 @@ DSH 的语音输入循环插件：唤醒词或全局热键 → 录音与识别 �
 - `cordis.patch.yml` — bundle 的默认配置层（insert `voice-loop` 行）。
 - `locale/zh.json`、`locale/en.json` — 插件显示名、简介和详情文档路径。
 - `docs/USAGE.zh.md`、`docs/USAGE.md` — 独立的使用说明。
-- `assets/deepseek-whale-white@2x.png`、`icon.svg` — 菜单栏图标和插件图标。
+- `assets/deepseek-whale-white@2x.png`、`icon.svg` — 菜单栏图标和插件图标；`assets/wechat-group-qr.jpg` — 交流群二维码。
+- `vendor/aec/` — WebRTC AEC3 WASM 与许可文件；`LICENSE` — 本项目 MIT 许可证。
 
 ## 运行流程
 
@@ -110,15 +146,16 @@ DSH 的语音输入循环插件：唤醒词或全局热键 → 录音与识别 �
 ## 启动与数据
 
 - 登录自启：用户级 LaunchAgent `~/Library/LaunchAgents/com.deepseek.dsh.voice-loop.plist` 用 `/usr/bin/open -g -a /Applications/DeepSeek Harness.app` 后台启动 DSH。停用可删 plist，并执行 `launchctl bootout gui/$(id -u)/com.deepseek.dsh.voice-loop`。
-- 数据：`~/.dsh/voice-loop/voiceprint.json`（声纹模板）；模型在 `~/.dsh/voice-loop/models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx`（约 38 MB，本地推理）。
-- 依赖 DSH 的「语音输入」（本地 SenseVoice）与「朗读」插件；唤醒词监听只在 DSH 桌面应用打开时工作，需要麦克风权限。
+- 数据：`~/.dsh/voice-loop/voiceprint.json`（声纹模板）、`conversation-history.json`（语音对话记录）、`voice-agent-session.json`（隐藏语音 Agent 会话 ID）；模型在 `~/.dsh/voice-loop/models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx`（约 38 MB，本地推理）。
+- 依赖 DSH 的「语音输入」与「朗读」插件（唤醒词由本地 SenseVoice 识别）；需要联网查询时使用 DSH 的 web 搜索服务；唤醒词监听只在 DSH 桌面应用打开时工作，需要麦克风权限。
 
 ## 隐私与计费边界
 
-- 唤醒词匹配使用本机 SenseVoice；声纹比对在本机 Host 完成，原始语音不因声纹判断发送云端。
-- 唤醒后的请求使用「语音输入」当前选定的识别服务（当前为云端识别，可能计费）；自动朗读使用「朗读」插件（DeepSeek 云端 TTS，按字符计费）。
-- 智能确认和会话路由会向当前模型发起不写入会话的短辅助请求；完成通知会把最终回复文本（最多 5000 字）发给模型摘要后再 TTS。
-- 关闭插件会结束辅助进程、释放麦克风并关闭事件连接；不会删除模型、凭据或原设置。
+- 唤醒词匹配使用本机 SenseVoice；声纹比对在本机 Host 完成，声纹模板只保存在本机；AEC3 回声消除在浏览器本地运行（vendor WASM），不上传音频做回声处理。
+- 唤醒后的识别使用 DSH「语音输入」当前选定的服务，自动朗读使用 DSH「朗读」插件，语音助手直接对话的 LLM/TTS 与联网搜索使用你配置的 DSH 提供方：这些请求可能发送到相应服务商并产生费用，具体以 DSH 配置与各服务商规则为准。
+- 智能应声、路由、等待时的语音提示以及完成通知摘要会调用当前模型/ TTS；隐藏语音 Agent 会使用 DSH 标准工具（可能读写文件、运行命令、访问网络或处理其他会话），其能力与审批/沙箱规则由 DSH 及当前会话权限决定。语音历史与声纹保存在本机 `~/.dsh/voice-loop/`。
+- 关闭插件会结束辅助进程、释放麦克风并关闭事件连接；不会删除模型、凭据或原设置；如需清除本地数据可手动删除 `~/.dsh/voice-loop/` 下对应文件。
+- 内置「语音输入」「朗读」等 DSH 插件的启用方式、凭据与计费不在本插件范围内。
 
 ## 开发与排查
 
@@ -126,3 +163,9 @@ DSH 的语音输入循环插件：唤醒词或全局热键 → 录音与识别 �
 - Swift 辅助程序由 `helper/voice-hotkey.swift` 编译到 `bin/voice-hotkey`（swiftc -O）。
 - 故障排查：确认底部显示「请先唤醒· 或按 ⌥Space」；唤醒词是否可用取决于本地 SenseVoice 模型；「语音输入」/「朗读」需启用并有可用凭据；先检查输入框草稿、热键是否被占用、麦克风权限与声纹阈值。
 - 语音偶尔听错是同音字误差，可在唤醒词组里补别名；声纹阈值过高会把主人拒掉，过低会误使别人被打断。
+
+## 许可证
+
+本项目自有代码采用 **MIT License**，版权归 bmd080 <bmd080@163.com> 所有；完整文本见 [LICENSE](LICENSE)。
+
+内置的第三方组件保留其原始许可：`vendor/aec/` 中的 WebRTC AEC3 WebAssembly 封装（BSD-3-Clause 与 Apache-2.0）详见 `vendor/aec/LICENSE` 与 `vendor/aec/THIRD-PARTY-NOTICES.md`。

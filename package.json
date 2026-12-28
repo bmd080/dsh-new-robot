@@ -1,14 +1,14 @@
 {
   "name": "@local/dsh-voice-loop",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "description": "语音助手 — wake-word and global-hotkey voice loop: recognize, submit to the current session, and read the reply aloud.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
   },
   "files": [
     "index.js",
@@ -21,7 +21,8 @@
     "assets",
     "README.md",
     "docs",
-    "vendor"
+    "vendor",
+    "LICENSE"
   ],
   "dsh": {
     "bundle": {
@@ -33,5 +34,31 @@
         "@deepseek-ai/dsh-client-ui-conversation"
       ]
     }
+  },
+  "license": "MIT",
+  "author": "bmd080 <bmd080@163.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bmd080/dsh-voice-loop.git"
+  },
+  "homepage": "https://github.com/bmd080/dsh-voice-loop#readme",
+  "bugs": {
+    "url": "https://github.com/bmd080/dsh-voice-loop/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "dsh",
+    "voice-assistant",
+    "wake-word",
+    "speech-to-text",
+    "text-to-speech",
+    "full-duplex",
+    "webrtc-aec3"
+  ],
+  "engines": {
+    "dsh": "^0.4.0-rc.1"
+  },
+  "scripts": {
+    "check": "node --check index.js && node --check client.js"
   }
 }
