@@ -147,7 +147,7 @@
 | `voiceControl` | `true` | 语音控制总开关。 |
 | `wakeGroups` | 三组 | `word`、`aliases`、`voice`、`language`；空数组关闭唤醒词监听。 |
 
-`wakeGroups` 当前三组：`大肥鱼`（女声 `stella`，含同音别名）、`小胖头`（男声 `tide`，含同音别名）与 `deepseek`（英文识别 `language: en`，音色跟随 Read aloud 设置）。前两组 `language` 为 `zh`；`voice` 省略时沿用 Read aloud 的音色。`language` 可选 `auto`/`zh`/`en`/`yue`/`ja`/`ko`。
+`wakeGroups` 当前三组：`大肥鱼`（女声 `stella`，含同音别名）、`小胖头`（男声 `tide`，含同音别名）与 `deepseek`（英文识别 `language: en`，含常见误识别别名和短词容错，音色跟随 Read aloud 设置）。前两组 `language` 为 `zh`；监听时会依次尝试当前语言、各组 `language` 与 `auto`，避免中英混合唤醒词被单一语言提示漏掉。`voice` 省略时沿用 Read aloud 的音色。`language` 可选 `auto`/`zh`/`en`/`yue`/`ja`/`ko`。
 
 设置页字段：语音控制总开关、回复后自动朗读、显示状态文字、主人声纹验证、任务完成语音提醒、声纹严格度、最长录音时间、主语音快捷键、重新录入声纹快捷键、兜底回应文字、唤醒词和同音别名（含音色/语言）。快捷菜单也有「显示状态文字」；关闭后状态栏只保留可点击的麦克风动画图标。
 

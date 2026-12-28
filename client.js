@@ -558,6 +558,16 @@ window.__ModuleLoader__.load({
     const STOP_COMMAND_RE = /^(?:停|停一下|停止|停下|别说了|不要说了|安静|闭嘴|等一下|等等|够了|可以了|stop|wait)$/i
 
     /**
+     * SenseVoice often clips very short English wake words into a near spelling
+     * (for example "deepseek" -> "deepse" / "deep sea"). Accept the known short
+     * forms only when the whole utterance is just the wake word, so normal
+     * sentences that happen to contain a similar word do not start a turn.
+     */
+    const WAKE_WHOLE_VARIANTS = new Map([
+      ['deepseek', ['deepse', 'deeps', 'deepsea', 'deepseat']],
+    ])
+
+    /**
      * Turn configured wake groups into normalized term entries. Every term
      * keeps the voice and language hint of the group it belongs to, because
      * e.g. Dafeiyu can be female while Xiaopangtou is male.
@@ -586,6 +596,10 @@ window.__ModuleLoader__.load({
         }
         add(group.word)
         for (const alias of Array.isArray(group.aliases) ? group.aliases : []) add(alias)
+        const primary = normalizeWakeText(group.word)
+        for (const variant of WAKE_WHOLE_VARIANTS.get(primary) ?? []) {
+          if (!byTerm.has(variant)) byTerm.set(variant, { term: variant, option, wholeOnly: true })
+        }
       }
       return [...byTerm.values()].sort((a, b) => b.term.length - a.term.length)
     }
@@ -611,6 +625,8 @@ window.__ModuleLoader__.load({
         if (typeof term !== 'string' || term === '') continue
         const at = normalized.indexOf(term)
         if (at < 0) continue
+        if (typeof entry === 'object' && entry !== null && entry.wholeOnly === true
+            && (at !== 0 || at + term.length !== normalized.length)) continue
         if (leadingOnly && at !== 0) continue
         if (best === null || at < best.at || (at === best.at && term.length > best.term.length)) {
           best = { term, at, end: at + term.length, entry }
@@ -852,7 +868,20 @@ window.__ModuleLoader__.load({
       }
 
       setLanguage(language) {
-        if (typeof language === 'string' && language !== '') this.language = language
+        this.language = typeof language === 'string' && language.trim() !== '' ? language.trim() : this.baseLanguage
+      }
+
+      /** Wake listening may include terms in several languages; try each hint. */
+      recognitionLanguages() {
+        const languages = []
+        const add = (value) => {
+          const language = typeof value === 'string' ? value.trim() : ''
+          if (language !== '' && !languages.includes(language)) languages.push(language)
+        }
+        add(this.language)
+        for (const entry of this.terms) add(entry?.option?.language)
+        add('auto')
+        return languages
       }
 
       playChime() {
@@ -960,25 +989,45 @@ window.__ModuleLoader__.load({
           if (this.stopped) return
           const speech = this.controller.ctx.remote?.speech
           if (!speech || typeof speech.transcribe !== 'function') throw new Error('speech service unavailable')
-          const result = await speech.transcribe({
-            audioBase64: audioBase64(wav),
-            providerId: this.providerId,
-            language: this.language,
-          }, this.abort.signal)
-          if (this.stopped) return
-          if (!result?.ok) throw new Error(errorMessage(result?.error))
-          const text = typeof result.value?.text === 'string' ? result.value.text.trim() : ''
+          const transcribe = async (language) => {
+            const result = await speech.transcribe({
+              audioBase64: audioBase64(wav),
+              providerId: this.providerId,
+              language,
+            }, this.abort.signal)
+            if (this.stopped) return null
+            if (!result?.ok) throw new Error(errorMessage(result?.error))
+            return typeof result.value?.text === 'string' ? result.value.text.trim() : ''
+          }
           if (this.mode === 'wake') {
-            const found = matchWakePhrase(text, this.terms)
-            if (found !== null) {
+            let heardSpeech = false
+            let lastError = null
+            for (const language of this.recognitionLanguages()) {
+              let text
+              try {
+                text = await transcribe(language)
+              } catch (error) {
+                if (this.stopped || this.abort.signal.aborted) return
+                lastError = error
+                continue
+              }
+              if (this.stopped || text === null) return
+              heardSpeech = true
+              const found = matchWakePhrase(text, this.terms)
+              if (found === null) continue
               const allowed = await this.controller.confirmOwner(wav)
               if (this.stopped) return
               if (!allowed) { this.resumeListening(); return }
               this.controller.onWakePhrase(found.rest, found.term, found.option)
-            } else {
-              this.resumeListening()
+              return
             }
-          } else if (text !== '') {
+            if (!heardSpeech && lastError !== null) throw lastError
+            this.resumeListening()
+            return
+          }
+          const text = await transcribe(this.language)
+          if (this.stopped || text === null) return
+          if (text !== '') {
             if (this.controller.enrollment !== null) {
               await this.controller.captureVoiceprintSample(wav)
               if (this.stopped) return

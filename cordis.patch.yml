@@ -41,6 +41,14 @@
             voice: tide
             language: zh
           - word: deepseek
-            aliases: []
+            aliases:
+              - deepseg
+              - deepseig
+              - deepsick
+              - deepsig
+              - deepsickig
+              - 迪普西克
+              - 迪普赛克
+              - 迪普希克
             voice: ''
             language: en
