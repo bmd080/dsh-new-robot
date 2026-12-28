@@ -118,7 +118,7 @@ window.__ModuleLoader__.load({
       'notice.routeFailed': 'I could not determine which DSH session this belongs to, so nothing was sent. Name the session or switch to it and ask again.',
       'notice.chatFailed': 'The voice assistant could not answer: {message}',
       'notice.enrolling': 'Re-enrolling voiceprint: say a natural sentence (recorded {detail}/3).',
-      'notice.enrollingTimeout': 'Voiceprint enrollment timed out and was cancelled. The next “大肥鱼” will start a fresh voiceprint automatically.',
+      'notice.enrollingTimeout': 'Voiceprint enrollment timed out and was cancelled. The next “Dafeiyu” will start a fresh voiceprint automatically.',
       'notice.voiceprintResetFailed': 'Voiceprint enrollment failed: {message}',
       'notice.voiceControlOff': 'Voice control is off. Click the whale in the menu bar and turn it on from its menu.',
       'title': 'Voice loop ({hotkey})',
@@ -560,7 +560,7 @@ window.__ModuleLoader__.load({
     /**
      * Turn configured wake groups into normalized term entries. Every term
      * keeps the voice and language hint of the group it belongs to, because
-     * e.g. 大肥鱼 can be female while 小胖头 is male.
+     * e.g. Dafeiyu can be female while Xiaopangtou is male.
      */
     function buildWakeTerms(groups) {
       const byTerm = new Map()
