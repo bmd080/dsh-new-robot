@@ -40,3 +40,7 @@
               - 小庞头
             voice: tide
             language: zh
+          - word: deepseek
+            aliases: []
+            voice: ''
+            language: en
