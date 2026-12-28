@@ -1272,20 +1272,20 @@ window.__ModuleLoader__.load({
         }
       }
 
-      startWakeAck(voice, transcript, targetLabel = '') {
-        const pending = this.playWakeAck(voice, transcript, targetLabel)
+      startWakeAck(voice, transcript, targetLabel = '', language = this.followUpLanguage) {
+        const pending = this.playWakeAck(voice, transcript, targetLabel, language)
         this.ackPlayback = pending
         const clear = () => { if (this.ackPlayback === pending) this.ackPlayback = null }
         pending.then(clear, clear)
         return pending
       }
 
-      async fetchWakeAck(voice, signal) {
+      async fetchWakeAck(voice, signal, language = '') {
         const response = await fetch(ACTION_PATH, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           credentials: 'same-origin',
-          body: JSON.stringify({ action: 'ack', voice }),
+          body: JSON.stringify({ action: 'ack', voice, language }),
           ...(signal === undefined ? {} : { signal }),
         })
         const data = await response.json().catch(() => ({}))
@@ -1294,10 +1294,10 @@ window.__ModuleLoader__.load({
         }
         const sampleRate = Number(data.sampleRate)
         if (typeof data.pcmBase64 !== 'string' || !(sampleRate > 0)) throw new Error('invalid wake acknowledgement audio')
-        return { pcmBase64: data.pcmBase64, sampleRate }
+        return { pcmBase64: data.pcmBase64, sampleRate, text: typeof data.text === 'string' ? data.text : '' }
       }
 
-      async fetchWakeReply(transcript, voice, signal, targetLabel = '') {
+      async fetchWakeReply(transcript, voice, signal, targetLabel = '', language = '') {
         const response = await fetch(ACTION_PATH, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -1307,6 +1307,7 @@ window.__ModuleLoader__.load({
             sessionId: this.attachment?.sessionId ?? null,
             transcript,
             voice,
+            language,
             ...(targetLabel === '' ? {} : { targetLabel }),
           }),
           ...(signal === undefined ? {} : { signal }),
@@ -1325,16 +1326,20 @@ window.__ModuleLoader__.load({
 
       prefetchWakeAck() {
         if (this.state.ackText === '') return
-        const voices = new Set()
-        for (const group of this.state.wakeGroups) voices.add(typeof group.voice === 'string' ? group.voice : '')
-        if (voices.size === 0) voices.add('')
-        for (const voice of voices) {
-          if (this.ackAudio.has(voice) || this.ackFetch.has(voice)) continue
-          const pending = this.fetchWakeAck(voice)
-            .then((audio) => { this.ackAudio.set(voice, audio) })
+        const targets = new Map()
+        for (const group of this.state.wakeGroups) {
+          const voice = typeof group.voice === 'string' ? group.voice : ''
+          const language = group.language === 'en' ? 'en' : ''
+          targets.set(`${voice}\u0000${language}`, { voice, language })
+        }
+        if (targets.size === 0) targets.set('\u0000', { voice: '', language: '' })
+        for (const [cacheKey, target] of targets) {
+          if (this.ackAudio.has(cacheKey) || this.ackFetch.has(cacheKey)) continue
+          const pending = this.fetchWakeAck(target.voice, undefined, target.language)
+            .then((audio) => { this.ackAudio.set(cacheKey, audio) })
             .catch(() => {})
-            .finally(() => { this.ackFetch.delete(voice) })
-          this.ackFetch.set(voice, pending)
+            .finally(() => { this.ackFetch.delete(cacheKey) })
+          this.ackFetch.set(cacheKey, pending)
         }
       }
 
@@ -1352,18 +1357,20 @@ window.__ModuleLoader__.load({
         }, ms)
       }
 
-      async playWakeAck(voice, transcript, targetLabel = '') {
+      async playWakeAck(voice, transcript, targetLabel = '', language = this.followUpLanguage) {
         this.stopAck()
         const token = this.ackToken
         const abort = new AbortController()
         this.ackAbort = abort
         const key = typeof voice === 'string' ? voice : ''
+        const lang = language === 'en' ? 'en' : ''
+        const ackKey = `${key}\u0000${lang}`
         const command = typeof transcript === 'string' ? transcript.trim() : ''
         try {
           let audio = null
           let text = ''
           try {
-            const smart = await this.fetchWakeReply(command, key, abort.signal, targetLabel)
+            const smart = await this.fetchWakeReply(command, key, abort.signal, targetLabel, lang)
             if (token !== this.ackToken) return
             audio = { pcmBase64: smart.pcmBase64, sampleRate: smart.sampleRate }
             text = smart.text
@@ -1371,14 +1378,14 @@ window.__ModuleLoader__.load({
             if (token !== this.ackToken) return
           }
           if (audio === null) {
-            audio = this.ackAudio.get(key) ?? null
+            audio = this.ackAudio.get(ackKey) ?? null
             if (audio === null) {
-              const fetched = await this.fetchWakeAck(key, abort.signal)
+              const fetched = await this.fetchWakeAck(key, abort.signal, lang)
               if (token !== this.ackToken) return
               audio = fetched
-              this.ackAudio.set(key, fetched)
+              this.ackAudio.set(ackKey, fetched)
             }
-            text = this.state.ackText || ''
+            text = audio.text || (lang === 'en' ? "I'm here. Go ahead." : this.state.ackText || '')
           }
           if (token !== this.ackToken) return
           const player = createPcmPlayer()
@@ -1635,7 +1642,7 @@ window.__ModuleLoader__.load({
         const voice = option?.voice || ''
         const command = typeof rest === 'string' ? rest.trim() : ''
         if (normalizeWakeText(command).length >= 2) {
-          void this.routeWakeCommand(command, voice)
+          void this.routeWakeCommand(command, voice, this.followUpLanguage)
           return
         }
         this.stopAwakeTimer()
@@ -1656,7 +1663,7 @@ window.__ModuleLoader__.load({
         return false
       }
 
-      async routeWakeCommand(command, voice) {
+      async routeWakeCommand(command, voice, language = this.followUpLanguage) {
         const attachment = this.attachment
         if (!attachment || (this.state.phase !== 'idle' && this.state.phase !== 'awake')) return
         this.chatFollowUp = false
@@ -1673,7 +1680,7 @@ window.__ModuleLoader__.load({
         this.setState({ followUp: true })
         let route = null
         try {
-          route = await this.postAction({ action: 'routeCommand', text: command, currentSessionId })
+          route = await this.postAction({ action: 'routeCommand', text: command, currentSessionId, language })
         } catch {}
         if (this.disposed || (this.state.phase !== 'idle' && this.state.phase !== 'awake') || this.attachment?.sessionId !== currentSessionId) return
         if (!route || route.ok !== true) {
@@ -1685,15 +1692,15 @@ window.__ModuleLoader__.load({
           // shown in 对话记录; it does not open or write to any DSH session.
           this.chatFollowUp = true
           this.routeTitle = ''
-          void this.startVoiceChat(command, voice, route.searchQuery)
+          void this.startVoiceChat(command, voice, route.searchQuery, language)
           return
         }
         const routeTitle = typeof route.targetTitle === 'string' ? route.targetTitle : ''
         const isCurrent = route.target === 'current' || route.sessionId === currentSessionId
         if (isCurrent) {
           this.routeTitle = routeTitle
-          void this.startWakeAck(voice, command, routeTitle)
-          this.beginWakeSubmission(command)
+          void this.startWakeAck(voice, command, routeTitle, language)
+          this.beginWakeSubmission(command, language)
           return
         }
         if (route.target !== 'session' && route.target !== 'new') {
@@ -1706,7 +1713,8 @@ window.__ModuleLoader__.load({
           return
         }
         // Say which conversation is being handled before the UI switches.
-        await this.startWakeAck(voice, command, route.target === 'new' ? '新会话' : routeTitle)
+        const targetLabel = route.target === 'new' ? (language === 'en' ? 'a new conversation' : '新会话') : routeTitle
+        await this.startWakeAck(voice, command, targetLabel, language)
         if (this.disposed || (this.state.phase !== 'idle' && this.state.phase !== 'awake') || this.attachment?.sessionId !== currentSessionId) return
         try {
           if (route.target === 'session') this.ctx.uiWorkspace.openSession(targetId)
@@ -1715,7 +1723,7 @@ window.__ModuleLoader__.load({
           routeFailure()
           return
         }
-        const targetTitle = routeTitle || '目标会话'
+        const targetTitle = routeTitle || (language === 'en' ? 'Target conversation' : '目标会话')
         const ok = await this.waitForAttachment(
           (id) => route.target === 'session' ? id === targetId : id !== currentSessionId,
           6000,
@@ -1726,7 +1734,7 @@ window.__ModuleLoader__.load({
         }
         this.routeTitle = targetTitle
         this.setState({ followUp: false })
-        void this.submitRoutedTask(command, this.attachment)
+        void this.submitRoutedTask(command, this.attachment, language)
       }
 
       /**
@@ -1735,7 +1743,7 @@ window.__ModuleLoader__.load({
        * client does not wait/track the session; the hook speaks a completion
        * notice when the voice-initiated turn ends.
        */
-      async submitRoutedTask(text, attachment) {
+      async submitRoutedTask(text, attachment, language = this.followUpLanguage) {
         const value = typeof text === 'string' ? text.trim() : ''
         if (value === '') return
         const run = ++this.generation
@@ -1752,7 +1760,9 @@ window.__ModuleLoader__.load({
         if (viewBefore.locked === true) { fail('notice.locked'); return }
         if (typeof viewBefore.draft === 'string' && viewBefore.draft.trim() !== '') { fail('notice.draftNotEmpty'); return }
         try {
-          const hooked = await this.postAction({ action: 'watch', sessionId: attachment.sessionId, notifyOnly: true })
+          const hooked = await this.postAction({
+            action: 'watch', sessionId: attachment.sessionId, notifyOnly: true, language,
+          })
           if (!hooked?.ok) throw new Error(hooked?.error ?? 'watch failed')
         } catch (error) {
           fail('notice.hostUnavailable')
@@ -1787,7 +1797,7 @@ window.__ModuleLoader__.load({
         this.setState({ phase: 'idle', followUp: false, chatPending: false, notice: null })
       }
 
-      async startVoiceChat(command, voice, searchQuery = null) {
+      async startVoiceChat(command, voice, searchQuery = null, language = this.followUpLanguage) {
         const text = typeof command === 'string' ? command.trim() : ''
         if (text === '') return
         const run = ++this.generation
@@ -1812,7 +1822,7 @@ window.__ModuleLoader__.load({
           ? crypto.randomUUID()
           : `voice-req-${Date.now()}-${Math.random().toString(36).slice(2)}`
         this.setState({ phase: 'waiting', notice: null, followUp: true, chatPending: true })
-        if (this.state.autoRead !== false) this.scheduleFillers(run, voice, searchQuery, text)
+        if (this.state.autoRead !== false) this.scheduleFillers(run, voice, searchQuery, text, language)
         let accepted = null
         const replyPromise = new Promise((resolve) => {
           this.pendingVoiceReply = { requestId, resolve }
@@ -1824,6 +1834,7 @@ window.__ModuleLoader__.load({
           accepted = await this.postAction({
             action: 'voiceChat', text, requestId, sessionId: this.attachment?.sessionId ?? null,
             searchQuery: typeof searchQuery === 'string' && searchQuery.trim() !== '' ? searchQuery.trim() : null,
+            language,
           })
         } catch (error) {
           accepted = { ok: false, error: errorMessage(error) }
@@ -1893,18 +1904,22 @@ window.__ModuleLoader__.load({
         }
       }
 
-      scheduleFillers(run, voice, searchQuery, commandText) {
+      scheduleFillers(run, voice, searchQuery, commandText, language = this.followUpLanguage) {
         this.clearFiller()
+        const english = language === 'en'
         const say = (text) => {
           if (run !== this.generation || this.state.phase !== 'waiting' || this.state.chatPending !== true) return
           void this.playFiller(text, voice, run)
         }
         const lookup = (typeof searchQuery === 'string' && searchQuery.trim() !== '')
           || /天气|气温|温度|新闻|最新|实时|股价|汇率|油价|金价|比分|赛程|热搜|价格|多少钱|查一下|查查|搜索/.test(commandText)
-        const first = lookup ? '好的，我查一下，请稍等。' : '请等一下哦，可能需要一些时间。'
+          || /\b(?:weather|forecast|news|latest|real[- ]time|stock|price|exchange rate|score|schedule|search|look up)\b/i.test(commandText)
+        const first = english
+          ? (lookup ? 'Let me look that up for you. One moment.' : 'One moment, this may take a little while.')
+          : (lookup ? '好的，我查一下，请稍等。' : '请等一下哦，可能需要一些时间。')
         this.fillerTimers.push(setTimeout(() => say(first), 1300))
-        this.fillerTimers.push(setTimeout(() => say('还在处理中，请再稍等一会儿哦。'), 15000))
-        this.fillerTimers.push(setTimeout(() => say('这个任务比较花时间，还在处理中，请稍等。'), 45000))
+        this.fillerTimers.push(setTimeout(() => say(english ? 'Still working on it. Please give me a moment.' : '还在处理中，请再稍等一会儿哦。'), 15000))
+        this.fillerTimers.push(setTimeout(() => say(english ? "This is taking a little longer. I'm still working on it, thanks for waiting." : '这个任务比较花时间，还在处理中，请稍等。'), 45000))
       }
 
       async playFiller(text, voice, run) {
@@ -2193,7 +2208,7 @@ window.__ModuleLoader__.load({
           }
           this.cancelActive(null, false, this.attachment?.sessionId)
           this.routeTitle = ''
-          void this.routeWakeCommand(next, this.replyVoice || '')
+          void this.routeWakeCommand(next, this.replyVoice || '', this.followUpLanguage)
           return
         }
         const listeningForFollowUp = this.state.phase === 'idle' && this.state.followUp === true
@@ -2216,11 +2231,11 @@ window.__ModuleLoader__.load({
         this.stopAwakeTimer()
         this.stopAck()
         if (this.state.phase === 'awake' || this.chatFollowUp) {
-          void this.routeWakeCommand(command, this.replyVoice || '')
+          void this.routeWakeCommand(command, this.replyVoice || '', this.followUpLanguage)
           return
         }
-        void this.startWakeAck(this.replyVoice || '', command, this.routeTitle || '')
-        this.beginWakeSubmission(command)
+        void this.startWakeAck(this.replyVoice || '', command, this.routeTitle || '', this.followUpLanguage)
+        this.beginWakeSubmission(command, this.followUpLanguage)
       }
 
       onWakeProblem(message) {
@@ -2238,13 +2253,13 @@ window.__ModuleLoader__.load({
         }
       }
 
-      beginWakeSubmission(text) {
+      beginWakeSubmission(text, language = this.followUpLanguage) {
         if (!this.attachment) return
         this.stopAwakeTimer()
         this.clearTimers()
         const run = ++this.generation
         this.flowAbort = new AbortController()
-        void this.submitTranscript(text, this.attachment, run).catch((error) => {
+        void this.submitTranscript(text, this.attachment, run, language).catch((error) => {
           if (run !== this.generation) return
           this.setState({ phase: 'idle', notice: { key: 'notice.sttFailed', detail: errorMessage(error) } })
         })
@@ -2544,6 +2559,7 @@ window.__ModuleLoader__.load({
       async startRecording() {
         if (this.disposed || this.state.voiceControl === false || this.state.phase !== 'idle') return
         this.replyVoice = null
+        this.followUpLanguage = ''
         this.chatFollowUp = false
         this.stopAck()
         if (this.state.followUp) this.setState({ followUp: false })
@@ -2638,7 +2654,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async submitTranscript(text, attachment, run) {
+      async submitTranscript(text, attachment, run, language = this.followUpLanguage) {
         this.setState({ phase: 'submitting', notice: null })
         const viewBefore = (() => { try { return attachment.read() } catch { return undefined } })()
         if (!viewBefore) { this.setState({ phase: 'idle', notice: { key: 'notice.noSession' } }); return }
@@ -2650,7 +2666,7 @@ window.__ModuleLoader__.load({
 
         let watched = false
         try {
-          await this.postAction({ action: 'watch', sessionId: attachment.sessionId })
+          await this.postAction({ action: 'watch', sessionId: attachment.sessionId, language })
           watched = true
         } catch (error) {
           if (run !== this.generation) return
