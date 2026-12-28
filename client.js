@@ -221,48 +221,109 @@ window.__ModuleLoader__.load({
 }
 .dsh-vl-history-panel {
   display: flex; flex-direction: column; overflow: hidden;
-  width: min(720px, 100%); height: min(78vh, 680px);
+  width: min(760px, 100%); height: min(84vh, 760px); max-height: min(84vh, 760px);
+  padding: 0; border-radius: var(--dsw-radius-panel, 16px);
+  background: var(--dsw-alias-bg-base, #1b1b1b);
 }
-.dsh-vl-history-meta { flex: none; margin: 2px 0 10px; font-size: 12px; opacity: 0.65; }
+.dsh-vl-history-panel .dsh-vl-settings-head {
+  flex: none; margin: 0; padding: 14px 20px 12px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.2));
+}
+.dsh-vl-history-panel .dsh-vl-dock-close {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0; border-radius: var(--dsw-radius-sm, 6px);
+  font-size: 18px; line-height: 1; opacity: 0.65;
+}
+.dsh-vl-history-meta {
+  flex: none; margin: 0; padding: 10px 20px 0;
+  font-size: 12px; line-height: 18px; opacity: 1;
+  color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.75));
+}
 .dsh-vl-history-list {
   flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
-  gap: 10px; padding: 2px 4px 2px 0;
+  gap: 18px; padding: 16px 20px 22px; scrollbar-gutter: stable;
+  overscroll-behavior: contain;
 }
 .dsh-vl-history-item {
-  flex: none; padding: 8px 10px; border-radius: 8px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.28));
-  background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.08));
-  width: 100%; box-sizing: border-box; color: inherit; text-align: left;
-  font: inherit; font-size: 13px; line-height: 1.55; cursor: pointer;
+  flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  width: 100%; box-sizing: border-box; padding: 0; margin: 0;
+  border: 0; border-radius: 0; background: transparent;
+  color: inherit; font: inherit; text-align: left; appearance: none; -webkit-appearance: none;
 }
-.dsh-vl-history-item:hover { border-color: var(--dsw-alias-brand-primary, #67c7fe); }
+.dsh-vl-history-item[data-role="user"] { align-items: flex-end; }
+.dsh-vl-history-jump { cursor: pointer; }
 .dsh-vl-history-local { cursor: default; }
-.dsh-vl-history-local:hover { border-color: var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.28)); }
-.dsh-vl-history-pending { opacity: 0.65; font-size: 13px; font-style: italic; cursor: default; }
-.dsh-vl-history-item[data-role="user"] {
-  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.16));
+.dsh-vl-history-bubble {
+  max-width: min(var(--dsh-chat-bubble-max-width, 525px), 82%); box-sizing: border-box;
+  padding: 10px 16px; border-radius: var(--dsw-radius-xl, 18px);
+  background: var(--dsw-specific-bubble, rgba(128, 128, 128, 0.18));
+  color: var(--dsw-alias-label-primary, #eeeeee);
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: calc(22px + var(--dsh-content-font-delta, 0px));
+  white-space: pre-wrap; word-break: break-word;
+}
+.dsh-vl-history-message {
+  width: 100%; padding: 1px 0; color: var(--dsw-alias-label-primary, #eeeeee);
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .dsh-vl-history-role {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  margin-bottom: 4px; font-size: 11px; opacity: 0.65;
+  margin: 0 2px; font-size: 11px; line-height: 16px; opacity: 1;
+  color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.75));
+}
+.dsh-vl-history-role-name {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%);
+  white-space: nowrap; border: 0;
 }
 .dsh-vl-history-session {
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.35));
-  border-radius: 999px; padding: 0 7px; font-size: 11px;
+  border: 0.5px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.35));
+  border-radius: 999px; padding: 0 7px; font-size: 11px; line-height: 16px;
+  color: var(--dsw-alias-label-secondary, rgba(200, 200, 200, 0.85));
 }
-.dsh-vl-history-time { opacity: 0.55; }
-.dsh-vl-history-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.dsh-vl-history-status { padding: 24px 8px; text-align: center; font-size: 13px; opacity: 0.7; }
-.dsh-vl-history-status[data-kind="error"] { color: var(--dsw-alias-state-error-primary, #c74444); opacity: 1; }
-.dsh-vl-history-more { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.dsh-vl-history-time { opacity: 0.7; }
+.dsh-vl-history-jump:hover .dsh-vl-history-session,
+.dsh-vl-history-jump:focus-visible .dsh-vl-history-session {
+  border-color: var(--dsw-alias-brand-primary, #67c7fe);
+  color: var(--dsw-alias-brand-primary, #67c7fe);
+}
+.dsh-vl-history-jump:hover .dsh-vl-history-bubble,
+.dsh-vl-history-jump:focus-visible .dsh-vl-history-bubble {
+  background: var(--dsw-specific-bubble-highlight, var(--dsw-specific-bubble, rgba(128, 128, 128, 0.25)));
+}
+.dsh-vl-history-jump:focus-visible { outline: none; }
+.dsh-vl-history-jump:focus-visible .dsh-vl-history-bubble,
+.dsh-vl-history-jump:focus-visible .dsh-vl-history-message {
+  outline: 2px solid var(--dsw-alias-brand-primary, #4477dd); outline-offset: 4px;
+  border-radius: var(--dsw-radius-md, 8px);
+}
+.dsh-vl-history-pending {
+  display: block; align-self: flex-start; padding: 1px 2px;
+  color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.75));
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  font-style: italic; cursor: default; opacity: 1;
+}
+.dsh-vl-history-status {
+  padding: 40px 20px; text-align: center; font-size: 13px; line-height: 20px; opacity: 1;
+  color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.8));
+}
+.dsh-vl-history-status[data-kind="error"] { color: var(--dsw-alias-state-error-primary, #c74444); }
+.dsh-vl-history-more { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .dsh-vl-history-more-btn {
-  font: inherit; font-size: 12px; color: inherit; cursor: pointer;
+  font: inherit; font-size: 12px; line-height: 18px; cursor: pointer;
   padding: 4px 12px; border-radius: 999px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.35));
+  border: 0.5px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.35));
   background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.08));
+  color: var(--dsw-alias-label-secondary, inherit);
 }
-.dsh-vl-history-more-btn:hover:not(:disabled) { border-color: var(--dsw-alias-brand-primary, #67c7fe); }
+.dsh-vl-history-more-btn:hover:not(:disabled) {
+  border-color: var(--dsw-alias-brand-primary, #67c7fe);
+  color: var(--dsw-alias-label-primary, inherit);
+}
 .dsh-vl-history-more-btn:disabled { opacity: 0.6; cursor: default; }
 .dsh-vl-history-more-error { font-size: 12px; color: var(--dsw-alias-state-error-primary, #c74444); }
 @keyframes dsh-vl-jump-flash {
@@ -3344,17 +3405,23 @@ window.__ModuleLoader__.load({
             : '与语音助手的对话') + (historyHasJumpable ? ' · 点击会话消息可跳转' : '')
           const renderHistoryItem = (message, index) => {
             const localChat = message.sessionId === VOICE_CHAT_SESSION_ID
+            const isUser = message.role === 'user'
             const children = [
+              h('div', {
+                key: 'text',
+                className: isUser ? 'dsh-vl-history-bubble' : 'dsh-vl-history-message',
+              }, message.text),
               h('div', { key: 'role', className: 'dsh-vl-history-role' },
-                h('span', null, message.role === 'user' ? '你' : '语音助手'),
-                h('span', { className: 'dsh-vl-history-session' },
-                  localChat ? '语音助手对话' : `会话 · ${message.sessionTitle || message.sessionId}`),
+                h('span', { className: 'dsh-vl-history-role-name' }, isUser ? '你' : '语音助手'),
+                localChat
+                  ? null
+                  : h('span', { className: 'dsh-vl-history-session' },
+                      `会话 · ${message.sessionTitle || message.sessionId}`),
                 message.time
                   ? h('span', { className: 'dsh-vl-history-time' },
                       new Date(message.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }))
                   : null,
               ),
-              h('div', { key: 'text', className: 'dsh-vl-history-text' }, message.text),
             ]
             const key = `${message.sessionId ?? ''}:${message.messageId ?? index}`
             if (localChat) {
@@ -3363,7 +3430,7 @@ window.__ModuleLoader__.load({
               }, ...children)
             }
             return h('button', {
-              key, type: 'button', className: 'dsh-vl-history-item', 'data-role': message.role,
+              key, type: 'button', className: 'dsh-vl-history-item dsh-vl-history-jump', 'data-role': message.role,
               title: message.turn !== null && message.turn !== undefined
                 ? `跳到「${message.sessionTitle || message.sessionId || '会话'}」第 ${message.turn} 轮`
                 : '跳到这条消息所在会话',
