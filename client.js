@@ -878,6 +878,12 @@ window.__ModuleLoader__.load({
         this.attachment = null
         this.chatFollowUp = false
         this.chatSpokenText = ''
+        this.chatStreamId = null
+        this.chatStreamPlayer = null
+        this.chatStreamPending = null
+        this.chatStreamReady = false
+        this.chatStreamEnded = false
+        this.chatStreamFailed = null
         this.eventSource = null
         this.generation = 0
         this.capture = null
@@ -1511,6 +1517,14 @@ window.__ModuleLoader__.load({
         if (text === '') return
         const run = ++this.generation
         this.chatSpokenText = ''
+        const staleStreamId = this.chatStreamId
+        this.chatStreamId = null
+        this.chatStreamPlayer = null
+        this.chatStreamPending = null
+        this.chatStreamReady = false
+        this.chatStreamEnded = false
+        this.chatStreamFailed = null
+        if (staleStreamId !== null) void this.postAction({ action: 'cancelSpeech', streamId: staleStreamId }).catch(() => {})
         this.stopAwakeTimer()
         this.stopAck()
         this.setState({ phase: 'waiting', notice: null, followUp: true, chatPending: true })
@@ -1545,10 +1559,105 @@ window.__ModuleLoader__.load({
         }
         this.chatSpokenText = result.text
         this.setState({ phase: 'reading' })
-        await this.speakPrompt(result.text, voice || '', true)
+        await this.speakStream(result.text, voice || '')
         if (run !== this.generation) return
         this.chatSpokenText = ''
         this.setState({ phase: 'idle' })
+      }
+
+      onVoiceStream(message) {
+        const streamId = typeof message.streamId === 'string' ? message.streamId : ''
+        if (streamId === '' || streamId !== this.chatStreamId) return
+        if (this.state.phase !== 'reading') return
+        if (message.phase === 'chunk') {
+          const sampleRate = Number(message.sampleRate)
+          if (typeof message.pcmBase64 !== 'string' || !(sampleRate > 0)) return
+          if (this.chatStreamPlayer === null) {
+            const player = createPcmPlayer()
+            this.chatStreamPlayer = player
+            this.ackPlayer = player
+            this.chatStreamPending = []
+            this.chatStreamReady = false
+            void player.resume().then(() => {
+              if (this.chatStreamId !== streamId || this.chatStreamPlayer !== player) return
+              const queued = this.chatStreamPending ?? []
+              this.chatStreamPending = null
+              for (const item of queued) player.enqueue(bytesFromBase64(item.pcmBase64), item.sampleRate)
+              this.chatStreamReady = true
+            }).catch(() => {
+              if (this.chatStreamId !== streamId) return
+              this.chatStreamFailed = 'audio playback failed'
+              this.chatStreamReady = true
+              this.chatStreamEnded = true
+            })
+          }
+          if (this.chatStreamPending !== null) this.chatStreamPending.push({ pcmBase64: message.pcmBase64, sampleRate })
+          else this.chatStreamPlayer.enqueue(bytesFromBase64(message.pcmBase64), sampleRate)
+          return
+        }
+        if (message.phase === 'end') {
+          this.chatStreamEnded = true
+          return
+        }
+        if (message.phase === 'error') {
+          this.chatStreamFailed = typeof message.error === 'string' ? message.error : 'speech stream failed'
+          this.chatStreamEnded = true
+        }
+      }
+
+      async speakStream(text, voice = '') {
+        const streamId = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+          ? crypto.randomUUID()
+          : `voice-stream-${Date.now()}-${Math.random().toString(36).slice(2)}`
+        this.chatStreamId = streamId
+        this.chatStreamPlayer = null
+        this.chatStreamPending = null
+        this.chatStreamReady = false
+        this.chatStreamEnded = false
+        this.chatStreamFailed = null
+        let failed = false
+        try {
+          const result = await this.postAction({
+            action: 'speakStream', text, voice: voice || this.voiceprintVoice(), streamId,
+          })
+          if (!result?.ok) {
+            failed = true
+            this.chatStreamFailed = errorMessage(result?.error)
+          }
+        } catch (error) {
+          failed = true
+          this.chatStreamFailed = errorMessage(error)
+        }
+        if (failed) this.chatStreamEnded = true
+        const deadline = Date.now() + 120000
+        while (this.chatStreamId === streamId) {
+          if (this.chatStreamEnded && (this.chatStreamReady || this.chatStreamPlayer === null)) break
+          if (Date.now() > deadline) {
+            this.chatStreamFailed = 'speech stream timed out'
+            break
+          }
+          await new Promise((resolve) => setTimeout(resolve, 30))
+        }
+        if (this.chatStreamId !== streamId) return false
+        const player = this.chatStreamPlayer
+        if (player !== null) {
+          await waitPlaybackDrained(player, new AbortController().signal)
+          if (this.chatStreamId !== streamId) return false
+          try { player.close() } catch {}
+          if (this.ackPlayer === player) this.ackPlayer = null
+        }
+        const streamError = this.chatStreamFailed
+        this.chatStreamId = null
+        this.chatStreamPlayer = null
+        this.chatStreamPending = null
+        this.chatStreamReady = false
+        this.chatStreamEnded = false
+        this.chatStreamFailed = null
+        if (streamError) {
+          this.setState({ notice: { key: 'notice.ttsFailed', detail: streamError } })
+          return false
+        }
+        return true
       }
 
       onWakeCommand(text) {
@@ -1590,6 +1699,13 @@ window.__ModuleLoader__.load({
             }
           }
           const stripped = command.replace(/^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu, '').trim()
+          const backchannel = /^(?:嗯+|啊+|哦+|噢+|喔+|好+|好的|好吧|行|行吧|对|对的|是|是的|没错|明白|知道了|了解|哦哦|嗯嗯|ok|okay|yeah|yes|uh-huh|mm+)$/i
+          if (backchannel.test(stripped)) {
+            // A brief acknowledgement while the assistant speaks is listener
+            // support, not a request for the floor: keep reading.
+            this.wake?.resumeListening()
+            return
+          }
           const stopWords = /^(?:停|停一下|停止|停下|别说了|不要说了|安静|闭嘴|等一下|等等|够了|可以了|stop|wait)$/i
           let next = command
           let wakeOnly = false
@@ -1864,6 +1980,10 @@ window.__ModuleLoader__.load({
         }
         if (message.type === 'voiceHistory') {
           this.setState({ historyRevision: (this.state.historyRevision ?? 0) + 1 })
+          return
+        }
+        if (message.type === 'voiceStream') {
+          this.onVoiceStream(message)
         }
       }
 
@@ -2227,6 +2347,13 @@ window.__ModuleLoader__.load({
         this.generation += 1
         this.chatFollowUp = false
         this.chatSpokenText = ''
+        const cancelledStreamId = this.chatStreamId
+        this.chatStreamId = null
+        this.chatStreamPlayer = null
+        this.chatStreamPending = null
+        this.chatStreamReady = false
+        this.chatStreamEnded = false
+        this.chatStreamFailed = null
         this.clearTimers()
         this.flowAbort?.abort()
         this.flowAbort = null
@@ -2236,6 +2363,7 @@ window.__ModuleLoader__.load({
         try { this.player?.close() } catch {}
         this.player = null
         this.stopAck()
+        if (cancelledStreamId !== null) void this.postAction({ action: 'cancelSpeech', streamId: cancelledStreamId }).catch(() => {})
         if (watchSessionId) void this.postAction({ action: 'cancelWatch', sessionId: watchSessionId }).catch(() => {})
         if (fromDetach) this.setState({ phase: 'idle', followUp: false, chatPending: false, notice: null })
         else this.setState({ phase: 'idle', followUp: false, chatPending: false, notice: notice ?? null })

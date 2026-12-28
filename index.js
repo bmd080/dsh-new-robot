@@ -320,6 +320,8 @@ export function apply(ctx, rawConfig = {}) {
   let listeningIdleTimer = null
   const ackCache = new Map()
   const ackPending = new Map()
+  const speechStreams = new Map()
+  let routeTitlesCache = null
   let lastWakeReply = ''
   let speakerExtractor = null
   let speakerLoadError = null
@@ -766,6 +768,77 @@ export function apply(ctx, rawConfig = {}) {
     return pending
   }
 
+  /** Split a spoken reply into short clauses so TTS audio starts early. */
+  const splitSpeechChunks = (text) => {
+    const clean = String(text ?? '').replace(/\s+/g, ' ').trim()
+    if (clean === '') return []
+    if (clean.length <= 32) return [clean]
+    const clauses = clean.split(/(?<=[。！？!?；;，,、：:])/u).map((part) => part.trim()).filter(Boolean)
+    const units = []
+    for (const clause of clauses) {
+      if (clause.length <= 70) { units.push(clause); continue }
+      let rest = clause
+      while (rest.length > 48) {
+        let cut = rest.lastIndexOf(' ', 48)
+        if (cut < 16) cut = 48
+        units.push(rest.slice(0, cut).trim())
+        rest = rest.slice(cut).trim()
+      }
+      if (rest !== '') units.push(rest)
+    }
+    const pieces = []
+    let buf = ''
+    let first = true
+    for (const unit of units) {
+      if (buf !== '' && /[A-Za-z0-9]$/.test(buf)) buf += ' '
+      buf += unit
+      const terminal = /[。！？!?；;]$/.test(unit)
+      const enough = first ? buf.length >= (terminal ? 8 : 16) : buf.length >= (terminal ? 24 : 36)
+      if (enough || buf.length >= (first ? 56 : 96)) {
+        pieces.push(buf.trim())
+        buf = ''
+        first = false
+      }
+    }
+    if (buf.trim() !== '') {
+      if (pieces.length === 0) pieces.push(buf.trim())
+      else if (buf.trim().length <= 24) pieces[pieces.length - 1] = `${pieces[pieces.length - 1]}${/[A-Za-z0-9]$/.test(pieces[pieces.length - 1]) ? ' ' : ''}${buf.trim()}`
+      else pieces.push(buf.trim())
+    }
+    return pieces.filter((piece) => piece !== '')
+  }
+
+  /** Synthesize one spoken reply clause by clause and push PCM blocks over SSE. */
+  const streamSpeechToClients = async (streamId, text, voice) => {
+    const state = { cancelled: false }
+    speechStreams.set(streamId, state)
+    try {
+      const chunks = splitSpeechChunks(text)
+      if (chunks.length === 0) throw new Error('no speakable text')
+      for (let i = 0; i < chunks.length; i += 1) {
+        if (state.cancelled) return
+        const speech = await synthesizeWakeSpeech(chunks[i], voice, false)
+        if (state.cancelled) return
+        if (i === 0) broadcast({ type: 'voiceStream', streamId, phase: 'start', sampleRate: speech.sampleRate })
+        broadcast({
+          type: 'voiceStream', streamId, phase: 'chunk', index: i,
+          pcmBase64: speech.pcmBase64, sampleRate: speech.sampleRate,
+        })
+      }
+      if (!state.cancelled) broadcast({ type: 'voiceStream', streamId, phase: 'end' })
+    } catch (error) {
+      console.error('[voice-loop] streaming speech failed:', error instanceof Error ? error.message : String(error))
+      if (!state.cancelled) {
+        broadcast({
+          type: 'voiceStream', streamId, phase: 'error',
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    } finally {
+      if (speechStreams.get(streamId) === state) speechStreams.delete(streamId)
+    }
+  }
+
   const cleanWakeReply = (raw) => {
     let text = String(raw ?? '').replace(/\r?\n+/g, ' ').trim()
     text = text.replace(/^[\s"'“”‘’「」『』]+/u, '').replace(/[\s"'“”‘’「」『』]+$/u, '')
@@ -1154,6 +1227,34 @@ export function apply(ctx, rawConfig = {}) {
     if (typeof text !== 'string' || text.trim() === '' || !currentSessionId) {
       return { ok: false, error: 'route needs text and the current session' }
     }
+    const textValue = text.trim()
+    const routeHint = /(?:新开|新建|新起|另开|另起|新会话|新对话|开个新|开一个新|当前会话|当前对话|这个会话|这个对话|那个会话|那个对话|就在这|就在这里|在这里处理|继续刚才|接着刚才|刚才那个任务|在[^，。！？\n]{1,16}(?:会话|对话|里面|里头|里|中|那边|那里)|去[^，。！？\n]{1,16}(?:会话|对话|里面|里头|里|中|那边|那里))/u.test(textValue)
+    let namesVisibleSession = false
+    if (!routeHint) {
+      try {
+        if (routeTitlesCache === null || Date.now() - routeTitlesCache.at > 20000) {
+          const listed = await ctx.sessionController.list({}, AbortSignal.timeout(3000))
+          const items = Array.isArray(listed?.items) ? listed.items : []
+          const titles = []
+          for (const item of items) {
+            if (!item || item.sessionId === currentSessionId) continue
+            if (item.origin === 'side' || item.origin === 'subagent') continue
+            const title = summariseTitle(item)
+            if (typeof title === 'string' && title.trim().length >= 2) titles.push(title.trim())
+          }
+          routeTitlesCache = { at: Date.now(), titles }
+        }
+        namesVisibleSession = routeTitlesCache.titles.some((title) => textValue.includes(title))
+      } catch {}
+    }
+    if (!routeHint && !namesVisibleSession) {
+      // No session/new-session wording and no visible session title: ordinary
+      // voice chat. Skip the extra routing LLM round-trip entirely.
+      return {
+        ok: true, target: 'chat', sessionId: null, searchQuery: null, confidence: 0.9,
+        reason: '普通对话快速通道', currentSessionId, currentTitle: '', targetTitle: '语音对话',
+      }
+    }
     const info = await sessionRouteInfo(currentSessionId)
     const agent = ctx.agents.get(currentSessionId)
     const selection = agent?.model?.current?.() ?? ctx.agentDefaultModel.currentSelection()
@@ -1429,6 +1530,34 @@ export function apply(ctx, rawConfig = {}) {
             pcmBase64: speech.pcmBase64,
             sampleRate: speech.sampleRate,
           })
+        } catch (error) {
+          jsonResponse(res, 200, { ok: false, error: error instanceof Error ? error.message : String(error) })
+        }
+        return
+      case 'speakStream':
+        try {
+          const text = typeof payload.text === 'string' ? payload.text.trim() : ''
+          if (text === '' || text.length > 2000) throw new Error('speak text is invalid')
+          const streamId = typeof payload.streamId === 'string' && payload.streamId !== ''
+            ? payload.streamId.slice(0, 120)
+            : randomUUID()
+          const previous = speechStreams.get(streamId)
+          if (previous !== undefined) previous.cancelled = true
+          jsonResponse(res, 200, { ok: true, streamId })
+          void streamSpeechToClients(streamId, text, typeof payload.voice === 'string' ? payload.voice : '')
+        } catch (error) {
+          jsonResponse(res, 200, { ok: false, error: error instanceof Error ? error.message : String(error) })
+        }
+        return
+      case 'cancelSpeech':
+        try {
+          const streamId = typeof payload.streamId === 'string' ? payload.streamId : ''
+          const state = speechStreams.get(streamId)
+          if (state !== undefined) {
+            state.cancelled = true
+            speechStreams.delete(streamId)
+          }
+          jsonResponse(res, 200, { ok: true })
         } catch (error) {
           jsonResponse(res, 200, { ok: false, error: error instanceof Error ? error.message : String(error) })
         }
@@ -1769,6 +1898,8 @@ export function apply(ctx, rawConfig = {}) {
     return () => {
       disposed = true
       if (restartTimer !== null) clearTimeout(restartTimer)
+      for (const stream of speechStreams.values()) stream.cancelled = true
+      speechStreams.clear()
       clearAllWatches()
       try { disposeSessions?.() } catch {}
       try { disposeEventsRoute() } catch {}
