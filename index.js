@@ -1894,6 +1894,30 @@ export function apply(ctx, rawConfig = {}) {
         jsonResponse(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) })
       }),
     })
+    // Static assets for the WebRTC AEC3 AudioWorklet (mic + playback reference).
+    const aecAssets = [
+      ['/api/voice-loop/aec/processor.js', 'text/javascript; charset=utf-8', 'processor.js'],
+      ['/api/voice-loop/aec/webrtc-aec.js', 'text/javascript; charset=utf-8', 'webrtc-aec.js'],
+      ['/api/voice-loop/aec/webrtc-audio-processing.wasm', 'application/wasm', 'webrtc-audio-processing.wasm'],
+    ]
+    const disposeAecRoutes = aecAssets.map(([path, contentType, file]) => ctx.webServer.register({
+      kind: 'exact',
+      path,
+      handler: (req, res) => {
+        try {
+          const body = readFileSync(join(PLUGIN_DIR, 'vendor', 'aec', file))
+          res.writeHead(200, {
+            'Content-Type': contentType,
+            'Content-Length': body.length,
+            'Cache-Control': 'public, max-age=3600',
+          })
+          res.end(body)
+        } catch {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+          res.end('not found')
+        }
+      },
+    }))
     startHelper()
     return () => {
       disposed = true
@@ -1904,6 +1928,7 @@ export function apply(ctx, rawConfig = {}) {
       try { disposeSessions?.() } catch {}
       try { disposeEventsRoute() } catch {}
       try { disposeActionRoute() } catch {}
+      for (const disposeAecRoute of disposeAecRoutes) { try { disposeAecRoute() } catch {} }
       for (const client of clients) {
         clearInterval(client.interval)
         try { client.res.end() } catch {}

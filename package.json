@@ -20,7 +20,8 @@
     "helper/voice-hotkey.swift",
     "assets",
     "README.md",
-    "docs"
+    "docs",
+    "vendor"
   ],
   "dsh": {
     "bundle": {

@@ -447,9 +447,37 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * One shared AudioContext for capture and playback. The master gain feeds
+     * the destination and doubles as the far-end reference for AEC3, and lets
+     * the barge-in controller duck playback instead of stopping on first sound.
+     */
+    let sharedAudioContext = null
+    let sharedPlaybackMaster = null
+    function getSharedAudioBus() {
+      if (sharedAudioContext === null || sharedAudioContext.state === 'closed') {
+        sharedAudioContext = new AudioContext()
+        sharedPlaybackMaster = sharedAudioContext.createGain()
+        sharedPlaybackMaster.gain.value = 1
+        sharedPlaybackMaster.connect(sharedAudioContext.destination)
+      }
+      return { context: sharedAudioContext, master: sharedPlaybackMaster }
+    }
+    function setPlaybackDuck(level, ms = 60) {
+      const bus = getSharedAudioBus()
+      const target = Math.max(0, Math.min(1, Number(level)))
+      try {
+        const now = bus.context.currentTime
+        bus.master.gain.cancelScheduledValues(now)
+        bus.master.gain.setValueAtTime(bus.master.gain.value, now)
+        bus.master.gain.linearRampToValueAtTime(target, now + Math.max(0.01, (Number(ms) || 60) / 1000))
+      } catch { bus.master.gain.value = target }
+    }
+
     /** Web Audio playback adapted from DSH's MIT-licensed read-aloud player. */
     function createPcmPlayer() {
-      const context = new AudioContext()
+      const bus = getSharedAudioBus()
+      const context = bus.context
       const playing = new Set()
       let end = 0
       let closed = false
@@ -464,7 +492,7 @@ window.__ModuleLoader__.load({
           for (let i = 0; i < channel.length; i++) channel[i] = view.getInt16(i * 2, true) / 32768
           const source = context.createBufferSource()
           source.buffer = buffer
-          source.connect(context.destination)
+          source.connect(bus.master)
           const start = Math.max(end, context.currentTime + 0.03)
           source.start(start)
           end = start + buffer.duration
@@ -477,7 +505,7 @@ window.__ModuleLoader__.load({
           closed = true
           for (const source of playing) { try { source.stop() } catch {} }
           playing.clear()
-          try { void context.close() } catch {}
+          // The AudioContext is shared across players and persists.
         },
       }
     }
@@ -513,6 +541,21 @@ window.__ModuleLoader__.load({
     function normalizeWakeText(text) {
       return String(text ?? '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
     }
+
+    function spokenOverlap(text, spoken) {
+      if (!spoken) return 0
+      if (spoken.includes(text)) return 1
+      if (text.length < 4) return 0
+      let hits = 0
+      const total = text.length - 1
+      for (let i = 0; i < total; i += 1) {
+        if (spoken.includes(text.slice(i, i + 2))) hits += 1
+      }
+      return hits / total
+    }
+
+    const BACKCHANNEL_RE = /^(?:嗯+|啊+|哦+|噢+|喔+|好+|好的|好吧|行|行吧|对|对的|是|是的|没错|明白|明白了|知道了|我知道了|了解|没问题|哦哦|嗯嗯|ok|okay|yeah|yes|uh-huh|mm+)$/i
+    const STOP_COMMAND_RE = /^(?:停|停一下|停止|停下|别说了|不要说了|安静|闭嘴|等一下|等等|够了|可以了|stop|wait)$/i
 
     /**
      * Turn configured wake groups into normalized term entries. Every term
@@ -632,7 +675,12 @@ window.__ModuleLoader__.load({
         this.activeThreshold = 0.012
         this.noiseFloor = 0.004
         this.endSilenceMs = 800
+        this.baseEndSilenceMs = 800
         this.maxSegmentMs = 8000
+        this.segmentSeq = 0
+        this.partialAt = 0
+        this.partialBusy = false
+        this.aecMode = undefined
         this.abort = new AbortController()
       }
 
@@ -640,41 +688,96 @@ window.__ModuleLoader__.load({
         if (this.running) return
         const devices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined
         if (!devices || typeof devices.getUserMedia !== 'function') throw codedError('unavailable')
-        const stream = await devices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-          video: false,
-        })
-        if (this.stopped) {
-          stream.getTracks().forEach((track) => { track.stop() })
-          throw codedError('cancelled')
-        }
-        this.stream = stream
-        const context = new AudioContext()
+        const bus = getSharedAudioBus()
+        const context = bus.context
         this.context = context
         this.sampleRate = context.sampleRate
+        this.aecMode = 'browser'
+        let stream = null
         try {
           if (context.state === 'suspended') await context.resume()
           if (this.stopped) throw codedError('cancelled')
-          const source = context.createMediaStreamSource(stream)
-          const processor = context.createScriptProcessor(4096, 1, 1)
-          this.source = source
-          this.processor = processor
-          processor.onaudioprocess = (event) => {
-            this.onBlock(event.inputBuffer.getChannelData(0))
+          try {
+            // Raw microphone: our own WebRTC AEC3 removes playback echo using
+            // the actual far-end reference from the shared playback master.
+            stream = await devices.getUserMedia({
+              audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+              video: false,
+            })
+            if (this.stopped) { stream.getTracks().forEach((track) => track.stop()); throw codedError('cancelled') }
+            const wasmResponse = await fetch('/api/voice-loop/aec/webrtc-audio-processing.wasm')
+            if (!wasmResponse.ok) throw new Error(`AEC wasm HTTP ${wasmResponse.status}`)
+            const wasmModule = await WebAssembly.compileStreaming(wasmResponse)
+            await context.audioWorklet.addModule('/api/voice-loop/aec/processor.js')
+            if (this.stopped) throw codedError('cancelled')
+            const aecNode = new AudioWorkletNode(context, 'dsh-vl-aec-capture', {
+              numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [1],
+              processorOptions: { module: wasmModule },
+            })
+            const source = context.createMediaStreamSource(stream)
+            source.connect(aecNode, 0, 0)
+            // Input 1 is the far-end reference: everything audible from TTS/notifications.
+            bus.master.connect(aecNode, 0, 1)
+            const sink = context.createGain()
+            sink.gain.value = 0
+            aecNode.connect(sink)
+            sink.connect(context.destination)
+            aecNode.port.onmessage = (event) => {
+              if (this.stopped) return
+              const data = event.data
+              if (data?.type === 'samples' && data.samples instanceof Float32Array) this.onBlock(data.samples)
+              else if (data?.type === 'stats') {
+                this.aecStats = data.stats
+                try { this.controller.onAecStats(data.stats) } catch {}
+              }
+            }
+            this.stream = stream
+            this.source = source
+            this.aecNode = aecNode
+            this.referenceMaster = bus.master
+            this.sink = sink
+            this.aecMode = 'aec3'
+          } catch (aecError) {
+            if (this.stopped) throw aecError
+            console.warn('[voice-loop] AEC3 unavailable, falling back to browser echo cancellation:', aecError instanceof Error ? aecError.message : String(aecError))
+            try { if (stream) stream.getTracks().forEach((track) => track.stop()) } catch {}
+            if (this.aecNode !== undefined) {
+              try { this.referenceMaster?.disconnect(this.aecNode, 0, 1) } catch {}
+              try { this.aecNode.port.postMessage({ type: 'destroy' }) } catch {}
+              try { this.aecNode.disconnect() } catch {}
+              this.aecNode = undefined
+              this.referenceMaster = undefined
+            }
+            try { this.source?.disconnect() } catch {}
+            try { this.sink?.disconnect() } catch {}
+            this.source = undefined
+            this.sink = undefined
+            stream = await devices.getUserMedia({
+              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+              video: false,
+            })
+            if (this.stopped) { stream.getTracks().forEach((track) => track.stop()); throw codedError('cancelled') }
+            const source = context.createMediaStreamSource(stream)
+            const processor = context.createScriptProcessor(4096, 1, 1)
+            processor.onaudioprocess = (event) => { this.onBlock(event.inputBuffer.getChannelData(0)) }
+            const sink = context.createGain()
+            sink.gain.value = 0
+            source.connect(processor)
+            processor.connect(sink)
+            sink.connect(context.destination)
+            this.stream = stream
+            this.source = source
+            this.processor = processor
+            this.sink = sink
+            this.aecMode = 'browser'
           }
-          // A zero-gain sink keeps the ScriptProcessor alive without feeding the mic to the speakers.
-          const sink = context.createGain()
-          sink.gain.value = 0
-          this.sink = sink
-          source.connect(processor)
-          processor.connect(sink)
-          sink.connect(context.destination)
           for (const track of stream.getAudioTracks()) {
             track.addEventListener('ended', () => {
               if (!this.stopped) this.controller.onWakeProblem('the microphone was disconnected')
             }, { once: true })
           }
           this.running = true
+          try { this.controller.onAecMode(this.aecMode) } catch {}
         } catch (error) {
           this.stop()
           throw error
@@ -687,15 +790,19 @@ window.__ModuleLoader__.load({
         this.running = false
         try { this.abort.abort() } catch {}
         try { if (this.processor) this.processor.onaudioprocess = null } catch {}
-        for (const node of [this.source, this.processor, this.sink]) {
+        if (this.aecNode !== undefined) {
+          try { this.referenceMaster?.disconnect(this.aecNode, 0, 1) } catch {}
+          try { this.aecNode.port.postMessage({ type: 'destroy' }) } catch {}
+        }
+        for (const node of [this.source, this.processor, this.aecNode, this.sink]) {
           try { node?.disconnect() } catch {}
         }
-        try {
-          if (this.context && this.context.state !== 'closed') void this.context.close().catch(() => {})
-        } catch {}
+        // The shared AudioContext persists for playback and later capture.
         try { this.stream?.getTracks().forEach((track) => { track.stop() }) } catch {}
         this.source = undefined
         this.processor = undefined
+        this.aecNode = undefined
+        this.referenceMaster = undefined
         this.sink = undefined
         this.context = undefined
         this.stream = undefined
@@ -711,6 +818,9 @@ window.__ModuleLoader__.load({
         this.silenceMs = 0
         this.totalMs = 0
         this.aboveCount = 0
+        this.segmentSeq += 1
+        this.partialAt = 0
+        this.endSilenceMs = this.baseEndSilenceMs
       }
 
       setMode(mode) {
@@ -721,7 +831,14 @@ window.__ModuleLoader__.load({
       setBargeIn(enabled) {
         const on = enabled === true
         this.maxSegmentMs = on ? 3000 : 8000
-        this.endSilenceMs = on ? 600 : 800
+        this.baseEndSilenceMs = on ? 600 : 800
+        this.endSilenceMs = this.baseEndSilenceMs
+      }
+
+      /** Semantic end-of-turn hints adjust how long we wait for more speech. */
+      setAdaptiveEndSilence(ms) {
+        const target = Math.max(180, Math.min(1600, Number(ms) || this.baseEndSilenceMs))
+        if (this.endSilenceMs !== target) this.endSilenceMs = target
       }
 
       resumeListening() {
@@ -746,7 +863,7 @@ window.__ModuleLoader__.load({
           gain.gain.setValueAtTime(0.0001, now)
           gain.gain.exponentialRampToValueAtTime(0.045, now + 0.015)
           gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22)
-          gain.connect(this.context.destination)
+          gain.connect(getSharedAudioBus().master)
           const oscillator = this.context.createOscillator()
           oscillator.type = 'sine'
           oscillator.frequency.setValueAtTime(740, now)
@@ -785,7 +902,39 @@ window.__ModuleLoader__.load({
         this.totalMs += ms
         if (rms > this.activeThreshold) this.silenceMs = 0
         else this.silenceMs += ms
+        try { this.controller.onSpeechActive(this.totalMs) } catch {}
+        if (this.mode === 'command' && !this.partialBusy && this.totalMs >= 350 && this.totalMs - this.partialAt >= 650) this.schedulePartial()
         if (this.silenceMs >= this.endSilenceMs || this.totalMs >= this.maxSegmentMs) this.finalizeSegment()
+      }
+
+      schedulePartial() {
+        if (this.partialBusy || this.stopped) return
+        const seq = this.segmentSeq
+        const blocks = this.blocks.slice()
+        const durationMs = this.totalMs
+        this.partialBusy = true
+        this.partialAt = durationMs
+        void (async () => {
+          try {
+            const length = blocks.reduce((sum, block) => sum + block.length, 0)
+            if (length < this.sampleRate * 0.35) return
+            const samples = new Float32Array(length)
+            let offset = 0
+            for (const block of blocks) { samples.set(block, offset); offset += block.length }
+            const wav = await samplesToWakeWave(samples, this.sampleRate)
+            const speech = this.controller.ctx.remote?.speech
+            if (this.stopped || !speech || typeof speech.transcribe !== 'function') return
+            const result = await speech.transcribe({
+              audioBase64: audioBase64(wav), providerId: this.providerId, language: this.language,
+            }, this.abort.signal)
+            if (this.stopped || !result?.ok) return
+            const text = typeof result.value?.text === 'string' ? result.value.text.trim() : ''
+            if (seq === this.segmentSeq && text !== '') {
+              try { this.controller.onPartialTranscript(text, { mode: this.mode, durationMs }) } catch {}
+            }
+          } catch {}
+          finally { this.partialBusy = false }
+        })()
       }
 
       finalizeSegment() {
@@ -873,6 +1022,9 @@ window.__ModuleLoader__.load({
           voiceControl: true,
           chatPending: false,
           historyRevision: 0,
+          aecMode: '',
+          aecErleDb: null,
+          aecDelayMs: null,
           voiceprint: { enabled: true, enrolled: false, count: 0, threshold: 0.65, modelAvailable: true },
         }
         this.attachment = null
@@ -884,6 +1036,11 @@ window.__ModuleLoader__.load({
         this.chatStreamReady = false
         this.chatStreamEnded = false
         this.chatStreamFailed = null
+        this.aecStats = null
+        this.aecStatsStateAt = 0
+        this.bargeDucked = false
+        this.bargeConfirmed = false
+        this.bargeKeepListening = false
         this.eventSource = null
         this.generation = 0
         this.capture = null
@@ -966,6 +1123,13 @@ window.__ModuleLoader__.load({
           this.wake.setBargeIn(phase === 'submitting' || phase === 'waiting' || phase === 'reading')
         }
         if (phase === 'idle') {
+          if (this.bargeKeepListening === true) {
+            // Playback stopped by semantic barge-in while the user is still
+            // speaking: keep command-mode capture and the in-flight segment.
+            this.bargeKeepListening = false
+            if (this.wake === null) this.maybeStartWake()
+            return
+          }
           if (this.wake !== null) {
             this.wake.setMode(this.state.followUp ? 'command' : 'wake')
             this.wake.resumeListening()
@@ -1517,6 +1681,10 @@ window.__ModuleLoader__.load({
         if (text === '') return
         const run = ++this.generation
         this.chatSpokenText = ''
+        this.bargeDucked = false
+        this.bargeConfirmed = false
+        this.bargeKeepListening = false
+        setPlaybackDuck(1, 60)
         const staleStreamId = this.chatStreamId
         this.chatStreamId = null
         this.chatStreamPlayer = null
@@ -1562,7 +1730,100 @@ window.__ModuleLoader__.load({
         await this.speakStream(result.text, voice || '')
         if (run !== this.generation) return
         this.chatSpokenText = ''
+        this.bargeDucked = false
+        this.bargeConfirmed = false
+        setPlaybackDuck(1, 60)
         this.setState({ phase: 'idle' })
+      }
+
+      onAecMode(mode) {
+        const value = typeof mode === 'string' ? mode : ''
+        if (value !== this.state.aecMode) this.setState({ aecMode: value })
+      }
+
+      onAecStats(stats) {
+        this.aecStats = stats
+        const now = Date.now()
+        if (now - this.aecStatsStateAt < 1500) return
+        this.aecStatsStateAt = now
+        const erle = typeof stats?.erleDb === 'number' ? Math.round(stats.erleDb * 10) / 10 : null
+        const delay = typeof stats?.delayMs === 'number' ? Math.round(stats.delayMs * 10) / 10 : null
+        if (erle !== this.state.aecErleDb || delay !== this.state.aecDelayMs) {
+          this.setState({ aecErleDb: erle, aecDelayMs: delay })
+        }
+      }
+
+      /** The VAD heard sustained target speech. Duck first; confirm before stopping. */
+      onSpeechActive(durationMs) {
+        if (this.state.phase !== 'reading' || this.chatFollowUp !== true) return
+        if (!this.bargeDucked) {
+          this.bargeDucked = true
+          setPlaybackDuck(0.28, 35)
+        }
+        // Partial transcripts normally confirm first. If they are unavailable
+        // (slow STT), sustained speech confirms after a longer grace period.
+        if (this.bargeConfirmed !== true && durationMs >= 1100) this.stopChatReadingForBarge()
+      }
+
+      /** Incremental transcript while the user is speaking (command mode). */
+      onPartialTranscript(text, meta) {
+        const value = typeof text === 'string' ? text.trim() : ''
+        if (value === '') return
+        const stripped = value.replace(/^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu, '').trim()
+        const said = normalizeWakeText(value)
+        if (said === '') return
+
+        if (this.state.phase === 'reading' && this.chatFollowUp === true) {
+          const spoken = normalizeWakeText(this.chatSpokenText || '')
+          if (spoken !== '' && spokenOverlap(said, spoken) > 0.6) return
+          if (BACKCHANNEL_RE.test(stripped)) return
+          // A real request or an explicit stop command is enough to confirm a
+          // barge-in before the user has finished the sentence.
+          if (STOP_COMMAND_RE.test(stripped) || stripped.length >= 3) this.stopChatReadingForBarge()
+          return
+        }
+
+        // Semantic end-of-turn hints for follow-up / wake-command listening.
+        if (this.wake !== null && this.state.phase === 'idle') {
+          const trimmed = stripped.replace(/[，,、；;：:]+$/u, '')
+          const question = /(?:怎么样|怎么|为什么|什么|哪里|哪儿|几点|多少|多久|多远|谁|吗|呢|吧)$/.test(trimmed)
+          const terminal = /[。！？!?]$/.test(value)
+          const request = /^(?:请|帮|把|告诉我|查一下|查查|打开|关闭|停止|开始|新开|新建|去|在)/.test(trimmed) && trimmed.length >= 6
+          const continues = /(?:因为|然后|还有|就是|那个|这个|的话|但是|不过|而且|所以|比如|像|跟|和|把|被|在|对|给|让|请帮我|我想|我要|能不能|可以|如果|虽然|或者|、|，|,)$/.test(trimmed)
+          if (continues) this.wake.setAdaptiveEndSilence(950)
+          else if (question || terminal || request) this.wake.setAdaptiveEndSilence(300)
+          else if (trimmed.length >= 8) this.wake.setAdaptiveEndSilence(550)
+          else this.wake.setAdaptiveEndSilence(this.wake.baseEndSilenceMs || 800)
+        }
+      }
+
+      /**
+       * Confirmed barge-in while a direct-chat reply is playing. Stop audio and
+       * invalidate the current turn, but keep listening in command mode without
+       * resetting the user's in-progress speech segment.
+       */
+      stopChatReadingForBarge() {
+        if (this.state.phase !== 'reading') return
+        this.bargeConfirmed = true
+        this.generation += 1
+        this.chatSpokenText = ''
+        const streamId = this.chatStreamId
+        this.chatStreamId = null
+        this.chatStreamPlayer = null
+        this.chatStreamPending = null
+        this.chatStreamReady = false
+        this.chatStreamEnded = false
+        this.chatStreamFailed = null
+        this.stopAck()
+        if (streamId !== null) void this.postAction({ action: 'cancelSpeech', streamId }).catch(() => {})
+        this.bargeDucked = false
+        this.bargeConfirmed = false
+        this.chatFollowUp = true
+        this.bargeKeepListening = true
+        setPlaybackDuck(1, 60)
+        this.stopAwakeTimer()
+        this.setState({ phase: 'idle', followUp: true, chatPending: false, notice: null })
+        this.startAwakeTimer()
       }
 
       onVoiceStream(message) {
@@ -1681,9 +1942,14 @@ window.__ModuleLoader__.load({
           const normalize = (value) => normalizeWakeText(value)
           const said = normalize(command)
           const spoken = normalize(this.chatSpokenText || '')
+          const restoreAfterIgnore = () => {
+            setPlaybackDuck(1, 80)
+            this.bargeDucked = false
+            this.wake?.resumeListening()
+          }
           if (spoken !== '' && said !== '') {
             if (said.length >= 2 && spoken.includes(said)) {
-              this.wake?.resumeListening()
+              restoreAfterIgnore()
               return
             }
             if (said.length >= 4) {
@@ -1693,20 +1959,19 @@ window.__ModuleLoader__.load({
                 if (spoken.includes(said.slice(i, i + 2))) hits += 1
               }
               if (hits / total > 0.6) {
-                this.wake?.resumeListening()
+                restoreAfterIgnore()
                 return
               }
             }
           }
           const stripped = command.replace(/^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu, '').trim()
-          const backchannel = /^(?:嗯+|啊+|哦+|噢+|喔+|好+|好的|好吧|行|行吧|对|对的|是|是的|没错|明白|知道了|了解|哦哦|嗯嗯|ok|okay|yeah|yes|uh-huh|mm+)$/i
-          if (backchannel.test(stripped)) {
+          if (BACKCHANNEL_RE.test(stripped)) {
             // A brief acknowledgement while the assistant speaks is listener
             // support, not a request for the floor: keep reading.
-            this.wake?.resumeListening()
+            restoreAfterIgnore()
             return
           }
-          const stopWords = /^(?:停|停一下|停止|停下|别说了|不要说了|安静|闭嘴|等一下|等等|够了|可以了|stop|wait)$/i
+          const stopWords = STOP_COMMAND_RE
           let next = command
           let wakeOnly = false
           if (this.wake !== null) {
@@ -1728,7 +1993,7 @@ window.__ModuleLoader__.load({
             return
           }
           if (normalizeWakeText(next).length < 2) {
-            this.wake?.resumeListening()
+            restoreAfterIgnore()
             return
           }
           this.cancelActive(null, false, this.attachment?.sessionId)
@@ -2347,6 +2612,10 @@ window.__ModuleLoader__.load({
         this.generation += 1
         this.chatFollowUp = false
         this.chatSpokenText = ''
+        this.bargeDucked = false
+        this.bargeConfirmed = false
+        this.bargeKeepListening = false
+        setPlaybackDuck(1, 60)
         const cancelledStreamId = this.chatStreamId
         this.chatStreamId = null
         this.chatStreamPlayer = null
@@ -2834,6 +3103,15 @@ window.__ModuleLoader__.load({
                 type: 'button', className: 'dsh-vl-dock-close', 'aria-label': '关闭语音助手设置',
                 onClick: () => setSettingsOpen(false),
               }, '×'),
+            ),
+            h('div', { className: 'dsh-vl-history-meta', style: { margin: '2px 0 6px' } },
+              `音频处理：${state.aecMode === 'aec3'
+                ? 'WebRTC AEC3 实时回声消除'
+                : state.aecMode === 'browser'
+                  ? '浏览器回声消除（回退）'
+                  : '正在初始化…'}`
+              + (state.aecMode === 'aec3' && state.aecErleDb !== null ? ` · ERLE ${state.aecErleDb} dB` : '')
+              + (state.aecMode === 'aec3' && state.aecDelayMs !== null ? ` · 回声延迟估计 ${state.aecDelayMs} ms` : ''),
             ),
             h(VoiceLoopSettings, { view: 'page' }),
           )) : null

@@ -52,10 +52,27 @@ DSH 的语音输入循环插件：唤醒词或全局热键 → 录音与识别 �
 - 快捷菜单和设置弹窗通过 `useDocumentPortal()` 挂到文档顶层，`position: fixed` 按入口按钮的 `getBoundingClientRect()` 定位（菜单 z-index 100000），因此能盖过右侧分栏；窗口缩放或滚动时菜单自动收起。
 - `ConversationController` 持有状态机（idle / starting / recording / transcribing / submitting / waiting / reading / awake 等）、SSE 订阅、watch 提交、朗读中止和设置快照。
 - `WakeEngine` 用 Web Audio 采集并做能量 VAD；把语音片段重采样为 16 kHz 单声道 PCM16 WAV，交给本机的 `sensevoice-local`。命中唤醒词后既可听唤醒词，也可直接识别请求；直接对话回复后继续 15 秒「可直接接着说」窗口，追问会再次经过路由（默认仍是直接对话，点到具体会话后则留在该会话）。
-- 打断：在 waiting/reading 阶段保留监听；其他会话回复或等待阶段命中唤醒词会中止当前朗读、取消旧 watch 并处理新命令。语音助手直接对话（隐藏 Agent）朗读回复期间，唤醒引擎切到 command 模式：任意真实用户语音即可打断并作为下一轮请求，带文本相似度回声过滤（与正在朗读的回复高度重合的转写视为回声并忽略）；「停」「停止」「等一下」「别说了」等停止词只取消朗读并保持 15 秒连续监听。`setBargeIn` 缩短了最大片段和静音判定。
+- 打断：在 waiting/reading 阶段保留监听；其他会话回复或等待阶段命中唤醒词会中止当前朗读、取消旧 watch 并处理新命令。语音助手直接对话朗读期间唤醒引擎处于 command 模式，由第二阶段智能停止控制器处理：先 duck 再根据 AEC 后的部分转写判断回声/附和声/停止词/真实请求，确认真实打断才停声并保留当前语音段；详见上文「第二阶段」。`setBargeIn` 缩短了最大片段和静音判定，语义端点可再动态调整。
 - 提交走 composer 的输入动作 `setDraft()/submit()`，不直接改 DOM。有未发送草稿时拒绝语音录入，不覆盖文字。
 - 朗读：`readAloud.plan()/synthesize()` 取 PCM，Web Audio 播放；`waitPlaybackDrained(player, signal)` 必须传 AbortSignal，停止时由 AbortController 中断。
 - 完成通知：`notificationQueue` 依次播放；语音忙碌时将 `notificationTimer` 延后。通知播放用独立的 `AudioContext`。
+
+## 第二阶段：全双工音频链路
+
+### 真正的回声消除（WebRTC AEC3）
+- 采集与播放共用一个 `AudioContext`。所有助手声音（语音流、朗读、通知、提示音）都经过共享 `master` 增益节点，再连到 `destination`；`master` 的输出同时作为 AEC 的 far-end 参考信号。
+- `WakeEngine` 用 `vendor/aec/processor.js`（AudioWorklet）把麦克风（input 0）和播放参考（input 1）送给 vendor 的 WebRTC AEC3 WASM（`@ai-ecoverse/wasm-webrtc-audio-processing`，BSD-3-Clause/Apache-2.0，许可文件见 `vendor/aec/`）。原始麦克风关闭浏览器 AEC/NS/AGC，由 AEC3 做回声消除、噪声抑制与 VAD；AEC3 处理后的音频才进入唤醒/VAD/转写。
+- 宿主提供静态路由 `/api/voice-loop/aec/{processor.js,webrtc-aec.js,webrtc-audio-processing.wasm}`。AEC 不可用（加载失败等）自动回退到浏览器 `echoCancellation: true` 路径，语音功能不中断。
+- `erleDb`/`delayMs` 统计每约 0.2 秒从 Worklet 回传，控制器节流更新到状态；设置弹窗标题下显示「音频处理：WebRTC AEC3 实时回声消除 · ERLE x dB · 回声延迟估计 y ms」或浏览器回退状态。
+
+### 智能停止（不是起音即停）
+- `WakeEngine` 在命令模式（朗读直接对话回复期间）仍按帧上报 `onSpeechActive(totalMs)`。控制器先**压低播放音量**（`setPlaybackDuck(0.28)`，约 35ms，不停止播放）；同时唤醒引擎在语音持续期间每约 650ms 用当前累积音频做一次**部分转写**（`schedulePartial` → `onPartialTranscript`）。
+- 对部分转写做分层判断：与当前朗读文本高度重合（包含或 bigram 重合 >0.6）当回声忽略；「嗯/对/好的/嗯嗯/ok」等当附和声（backchannel）忽略并恢复音量；「停/停止/等一下/别说了」等停止词或 ≥3 字的真实内容则确认打断。确认后 `stopChatReadingForBarge` 立即停止播放、向宿主发 `cancelSpeech`、使当前 `generation` 失效，但**保留唤醒引擎正在采集的语音段**和命令模式（`bargeKeepListening`），避免丢字；如果本地部分转写不可用，持续说话 ≥1100ms 作为兜底确认。
+- 最终转写仍走原有 `onWakeCommand`：回声/附和声恢复音量后继续朗读；停止词只停朗读并保持 15 秒连续监听；真实请求进入正常路由。`cancelActive` 与对话结束都会把共享 master 增益恢复为 1。
+
+### 语义轮次判断 v1（部分转写启发式）
+- 正常追问/唤醒命令处于 command 模式时，同样启用部分转写；`onPartialTranscript` 根据语义完整性调整 `WakeEngine.endSilenceMs`：问句/请求/完整句（怎么样、什么、为什么、吗/呢/吧 等结尾或明确请求）降到 300ms；带「因为/然后/还有/那个/的话…」等未完成线索升到 950ms；其他按长度给 550ms 或默认 800ms。
+- 这是本地的启发式语义 EoT，尚未接入训练式 EoT 模型（如 Pipecat Smart Turn v3 / Ten Turn Detection）或云端实时语音模型的 `smart_turn_v2`；后续可作为独立模块替换该启发式。说话人条件 VAD（pVAD）也仍是后续增强，目前 AEC 后 VAD 过滤噪声/回声，说话人身份仍在最终转写后由 voiceprint 验证。
 
 ## 配置
 
