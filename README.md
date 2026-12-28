@@ -74,6 +74,11 @@ DSH 的语音输入循环插件：唤醒词或全局热键 → 录音与识别 �
 - 正常追问/唤醒命令处于 command 模式时，同样启用部分转写；`onPartialTranscript` 根据语义完整性调整 `WakeEngine.endSilenceMs`：问句/请求/完整句（怎么样、什么、为什么、吗/呢/吧 等结尾或明确请求）降到 300ms；带「因为/然后/还有/那个/的话…」等未完成线索升到 950ms；其他按长度给 550ms 或默认 800ms。
 - 这是本地的启发式语义 EoT，尚未接入训练式 EoT 模型（如 Pipecat Smart Turn v3 / Ten Turn Detection）或云端实时语音模型的 `smart_turn_v2`；后续可作为独立模块替换该启发式。说话人条件 VAD（pVAD）也仍是后续增强，目前 AEC 后 VAD 过滤噪声/回声，说话人身份仍在最终转写后由 voiceprint 验证。
 
+### 长任务与智能等待提示
+- `voiceChat` 不再保持长 HTTP 请求：记录用户输入后立即返回 `{ok:true, accepted:true, requestId}`，在后台执行隐藏 Agent 回合（或回退直答），完成后记录助手回复并广播 SSE `voiceHistory` 与 `voiceReply {requestId, ok, text|error}`。客户端先注册 `pendingVoiceReply` 再 POST，`onServerMessage` 收到匹配 `requestId` 的 `voiceReply` 后继续处理；取消时 `cancelActive` 会清掉等待。
+- 等待中的语音提示（`scheduleFillers`，仅在 `autoRead` 开启时）：1.3 秒还没有回复时若任务像查询（路由 `searchQuery` 非空或包含天气/新闻/查一下等关键词）说「好的，我查一下，请稍等。」，否则说「请等一下哦，可能需要一些时间。」；仍在等待则 15 秒说「还在处理中，请再稍等一会儿哦。」，45 秒说「这个任务比较花时间，还在处理中，请稍等。」。提示通过缓存 TTS 的 `speak` 播放；真实回复到达、取消或新一轮开始时 `clearFiller` 会停止提示音并清除定时器。
+- 超时预算：隐藏 Agent 单轮安全超时 30 分钟（`runVoiceAgentTurn`，超时后才回退直答）；客户端等待 `voiceReply` 40 分钟；单次 TTS 合成 60 秒；分句流式播放整体安全截止 10 分钟。提交到真实会话的语音回合等待计时由 5 分钟延长到 30 分钟，宿主 `watch` TTL 延长到 35 分钟。DSH 工具自身超时、权限审批/人工确认等仍按其自身规则生效；需要审批的长期任务建议点名进入对应工作区会话处理。
+
 ## 配置
 
 `Config` 由 schemastery 定义并用于插件页表单。`cordis.patch.yml` 提供初始值：

@@ -1038,6 +1038,10 @@ window.__ModuleLoader__.load({
         this.chatStreamFailed = null
         this.aecStats = null
         this.aecStatsStateAt = 0
+        this.fillerTimers = []
+        this.fillerPlayer = null
+        this.pendingVoiceReply = null
+        this.voiceReplyTimeout = null
         this.bargeDucked = false
         this.bargeConfirmed = false
         this.bargeKeepListening = false
@@ -1695,28 +1699,53 @@ window.__ModuleLoader__.load({
         if (staleStreamId !== null) void this.postAction({ action: 'cancelSpeech', streamId: staleStreamId }).catch(() => {})
         this.stopAwakeTimer()
         this.stopAck()
+        this.clearFiller()
+        this.clearPendingVoiceReply(null)
+        const requestId = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+          ? crypto.randomUUID()
+          : `voice-req-${Date.now()}-${Math.random().toString(36).slice(2)}`
         this.setState({ phase: 'waiting', notice: null, followUp: true, chatPending: true })
-        let result = null
+        if (this.state.autoRead !== false) this.scheduleFillers(run, voice, searchQuery, text)
+        let accepted = null
+        const replyPromise = new Promise((resolve) => {
+          this.pendingVoiceReply = { requestId, resolve }
+          this.voiceReplyTimeout = setTimeout(() => {
+            this.clearPendingVoiceReply({ ok: false, error: '等待助手回复超时' })
+          }, 40 * 60 * 1000)
+        })
         try {
-          result = await this.postAction({
-            action: 'voiceChat', text, sessionId: this.attachment?.sessionId ?? null,
+          accepted = await this.postAction({
+            action: 'voiceChat', text, requestId, sessionId: this.attachment?.sessionId ?? null,
             searchQuery: typeof searchQuery === 'string' && searchQuery.trim() !== '' ? searchQuery.trim() : null,
           })
         } catch (error) {
-          if (run !== this.generation) return
+          accepted = { ok: false, error: errorMessage(error) }
+        }
+        if (run !== this.generation) {
+          this.clearFiller()
+          this.clearPendingVoiceReply(null)
+          return
+        }
+        if (!accepted?.ok) {
+          this.clearFiller()
+          this.clearPendingVoiceReply(null)
           this.chatFollowUp = false
           this.setState({
             phase: 'idle', followUp: false, chatPending: false,
-            notice: { key: 'notice.chatFailed', detail: errorMessage(error) },
+            notice: { key: 'notice.chatFailed', detail: errorMessage(accepted?.error) },
           })
           return
         }
+        // The host now returns immediately and delivers the actual answer via
+        // the voiceReply SSE event, so long tasks are not cut off by HTTP timeouts.
+        const result = await replyPromise
+        this.clearFiller()
         if (run !== this.generation) return
         if (!result?.ok || typeof result.text !== 'string' || result.text.trim() === '') {
           this.chatFollowUp = false
           this.setState({
             phase: 'idle', followUp: false, chatPending: false,
-            notice: { key: 'notice.chatFailed', detail: errorMessage(result?.error) },
+            notice: { key: 'notice.chatFailed', detail: errorMessage(result?.error ?? '未收到助手回复') },
           })
           return
         }
@@ -1734,6 +1763,65 @@ window.__ModuleLoader__.load({
         this.bargeConfirmed = false
         setPlaybackDuck(1, 60)
         this.setState({ phase: 'idle' })
+      }
+
+      clearPendingVoiceReply(result = null) {
+        if (this.voiceReplyTimeout !== null) clearTimeout(this.voiceReplyTimeout)
+        this.voiceReplyTimeout = null
+        const pending = this.pendingVoiceReply
+        this.pendingVoiceReply = null
+        if (pending !== null) pending.resolve(result)
+      }
+
+      clearFiller() {
+        if (Array.isArray(this.fillerTimers)) {
+          for (const timer of this.fillerTimers) clearTimeout(timer)
+        }
+        this.fillerTimers = []
+        const player = this.fillerPlayer
+        this.fillerPlayer = null
+        if (player !== null) {
+          try { player.close() } catch {}
+          if (this.ackPlayer === player) this.ackPlayer = null
+        }
+      }
+
+      scheduleFillers(run, voice, searchQuery, commandText) {
+        this.clearFiller()
+        const say = (text) => {
+          if (run !== this.generation || this.state.phase !== 'waiting' || this.state.chatPending !== true) return
+          void this.playFiller(text, voice, run)
+        }
+        const lookup = (typeof searchQuery === 'string' && searchQuery.trim() !== '')
+          || /天气|气温|温度|新闻|最新|实时|股价|汇率|油价|金价|比分|赛程|热搜|价格|多少钱|查一下|查查|搜索/.test(commandText)
+        const first = lookup ? '好的，我查一下，请稍等。' : '请等一下哦，可能需要一些时间。'
+        this.fillerTimers.push(setTimeout(() => say(first), 1300))
+        this.fillerTimers.push(setTimeout(() => say('还在处理中，请再稍等一会儿哦。'), 15000))
+        this.fillerTimers.push(setTimeout(() => say('这个任务比较花时间，还在处理中，请稍等。'), 45000))
+      }
+
+      async playFiller(text, voice, run) {
+        try {
+          const result = await this.postAction({ action: 'speak', text, voice: voice || this.voiceprintVoice() })
+          if (run !== this.generation || this.state.phase !== 'waiting') return
+          if (!result?.ok || typeof result.pcmBase64 !== 'string' || !(Number(result.sampleRate) > 0)) return
+          const previous = this.fillerPlayer
+          if (previous !== null) {
+            this.fillerPlayer = null
+            try { previous.close() } catch {}
+            if (this.ackPlayer === previous) this.ackPlayer = null
+          }
+          const player = createPcmPlayer()
+          this.fillerPlayer = player
+          this.ackPlayer = player
+          await player.resume()
+          if (run !== this.generation || this.state.phase !== 'waiting' || this.fillerPlayer !== player) {
+            try { player.close() } catch {}
+            if (this.ackPlayer === player) this.ackPlayer = null
+            return
+          }
+          player.enqueue(bytesFromBase64(result.pcmBase64), Number(result.sampleRate))
+        } catch {}
       }
 
       onAecMode(mode) {
@@ -1890,7 +1978,7 @@ window.__ModuleLoader__.load({
           this.chatStreamFailed = errorMessage(error)
         }
         if (failed) this.chatStreamEnded = true
-        const deadline = Date.now() + 120000
+        const deadline = Date.now() + 600000
         while (this.chatStreamId === streamId) {
           if (this.chatStreamEnded && (this.chatStreamReady || this.chatStreamPlayer === null)) break
           if (Date.now() > deadline) {
@@ -2249,6 +2337,11 @@ window.__ModuleLoader__.load({
         }
         if (message.type === 'voiceStream') {
           this.onVoiceStream(message)
+          return
+        }
+        if (message.type === 'voiceReply') {
+          const pending = this.pendingVoiceReply
+          if (pending !== null && message.requestId === pending.requestId) this.clearPendingVoiceReply(message)
         }
       }
 
@@ -2468,7 +2561,7 @@ window.__ModuleLoader__.load({
             this.generation += 1
             this.setState({ phase: 'idle', followUp: false, notice: { key: 'notice.waitTimeout' } })
           }
-        }, 5 * 60 * 1000)
+        }, 30 * 60 * 1000)
 
         try {
           const current = attachment.read()
@@ -2612,6 +2705,8 @@ window.__ModuleLoader__.load({
         this.generation += 1
         this.chatFollowUp = false
         this.chatSpokenText = ''
+        this.clearFiller()
+        this.clearPendingVoiceReply(null)
         this.bargeDucked = false
         this.bargeConfirmed = false
         this.bargeKeepListening = false

@@ -574,7 +574,7 @@ export function apply(ctx, rawConfig = {}) {
   const setWatch = (sessionId) => {
     clearWatch(sessionId)
     voiceOriginSessions.add(sessionId)
-    const timer = setTimeout(() => { clearWatch(sessionId) }, 10 * 60 * 1000)
+    const timer = setTimeout(() => { clearWatch(sessionId) }, 35 * 60 * 1000)
     timer.unref?.()
     watches.set(sessionId, {
       lastAssistantId: null, sawUser: false, timer,
@@ -747,7 +747,7 @@ export function apply(ctx, rawConfig = {}) {
       if (useCache && ackCache.has(key)) return ackCache.get(key)
       const spec = tts.resolve({ text, voice })
       const chunks = []
-      for await (const chunk of tts.synthesize(spec, AbortSignal.timeout(30000))) chunks.push(Buffer.from(chunk))
+      for await (const chunk of tts.synthesize(spec, AbortSignal.timeout(60000))) chunks.push(Buffer.from(chunk))
       const pcm = Buffer.concat(chunks)
       const result = {
         key,
@@ -1026,7 +1026,7 @@ export function apply(ctx, rawConfig = {}) {
       off = null
     }
     const done = new Promise((resolve, reject) => {
-      timer = setTimeout(() => { cleanup(); reject(new Error('the voice agent did not answer in time')) }, 120000)
+      timer = setTimeout(() => { cleanup(); reject(new Error('the voice agent did not answer in time')) }, 30 * 60 * 1000)
       off = ctx.on('session/event', (session, event) => {
         if (session.id !== sessionId) return
         if (event.type === 'user/message') {
@@ -1585,6 +1585,11 @@ export function apply(ctx, rawConfig = {}) {
         try {
           const text = typeof payload.text === 'string' ? payload.text.trim() : ''
           if (text === '') throw new Error('语音内容为空')
+          const requestId = typeof payload.requestId === 'string' && payload.requestId !== ''
+            ? payload.requestId.slice(0, 120)
+            : randomUUID()
+          const requestSessionId = typeof payload.sessionId === 'string' && payload.sessionId !== '' ? payload.sessionId : null
+          const searchQuery = typeof payload.searchQuery === 'string' ? payload.searchQuery : null
           const contextEntries = voiceHistory
             .filter((entry) => entry.sessionId === VOICE_CHAT_SESSION_ID)
             .slice(-12)
@@ -1599,35 +1604,41 @@ export function apply(ctx, rawConfig = {}) {
             seq: voiceChatSeq,
           })
           broadcast({ type: 'voiceHistory' })
-          const requestSessionId = typeof payload.sessionId === 'string' && payload.sessionId !== '' ? payload.sessionId : null
-          let reply = ''
-          try {
-            const agent = await ensureVoiceAgent(requestSessionId)
-            const turn = await runVoiceAgentTurn(agent, text)
-            if (turn.error) throw new Error(`voice agent turn ended: ${turn.error}`)
-            reply = cleanVoiceChatReply(turn.finalText)
-            if (reply === '') throw new Error('voice agent returned an empty reply')
-          } catch (agentError) {
-            console.error('[voice-loop] hidden voice agent failed; using direct reply:', agentError instanceof Error ? agentError.message : String(agentError))
-            reply = await generateVoiceChatReply(
-              text,
-              contextEntries,
-              requestSessionId,
-              typeof payload.searchQuery === 'string' ? payload.searchQuery : null,
-            )
-          }
-          const repliedAt = Date.now()
-          voiceChatSeq += 1
-          recordVoiceHistory({
-            role: 'assistant',
-            text: reply,
-            time: repliedAt,
-            sessionId: VOICE_CHAT_SESSION_ID,
-            messageId: `voice-chat-assistant-${repliedAt}-${voiceChatSeq}`,
-            seq: voiceChatSeq,
-          })
-          broadcast({ type: 'voiceHistory' })
-          jsonResponse(res, 200, { ok: true, text: reply })
+          // A long voice task can run for minutes. Return immediately and
+          // deliver the final reply over SSE instead of holding an HTTP request.
+          jsonResponse(res, 200, { ok: true, accepted: true, requestId })
+          void (async () => {
+            try {
+              let reply = ''
+              try {
+                const agent = await ensureVoiceAgent(requestSessionId)
+                const turn = await runVoiceAgentTurn(agent, text)
+                if (turn.error) throw new Error(`voice agent turn ended: ${turn.error}`)
+                reply = cleanVoiceChatReply(turn.finalText)
+                if (reply === '') throw new Error('voice agent returned an empty reply')
+              } catch (agentError) {
+                console.error('[voice-loop] hidden voice agent failed; using direct reply:', agentError instanceof Error ? agentError.message : String(agentError))
+                reply = await generateVoiceChatReply(text, contextEntries, requestSessionId, searchQuery)
+              }
+              const repliedAt = Date.now()
+              voiceChatSeq += 1
+              recordVoiceHistory({
+                role: 'assistant',
+                text: reply,
+                time: repliedAt,
+                sessionId: VOICE_CHAT_SESSION_ID,
+                messageId: `voice-chat-assistant-${repliedAt}-${voiceChatSeq}`,
+                seq: voiceChatSeq,
+              })
+              broadcast({ type: 'voiceHistory' })
+              broadcast({ type: 'voiceReply', requestId, ok: true, text: reply })
+            } catch (error) {
+              broadcast({
+                type: 'voiceReply', requestId, ok: false,
+                error: error instanceof Error ? error.message : String(error),
+              })
+            }
+          })()
         } catch (error) {
           jsonResponse(res, 200, { ok: false, error: error instanceof Error ? error.message : String(error) })
         }
