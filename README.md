@@ -1,0 +1,100 @@
+# 语音助手（dsh-voice-loop）
+
+DSH 的语音输入循环插件：唤醒词或全局热键 → 录音与识别 → 路由（语音助手直接对话／当前会话／指定会话／新会话）→ 朗读回复 → 15 秒连续追问，支持随时打断。
+
+面向使用者的简明说明在 `docs/USAGE.zh.md`（英文：`docs/USAGE.md`），由 `locale/*.json` 的 `meta.detail` 指定为插件详情页。本文件是项目与实现说明。
+
+## 技术栈
+
+- **DSH 插件框架**：Host 端是 Node.js（ESM）的 Cordis 插件；浏览器端经 DSH 的 Client 模块加载，用 React 的 `createElement` 编写组件并注册 UI 槽位。
+- **通信**：同源 HTTP、Server-Sent Events（SSE / `EventSource`）、Fetch、AbortController；Host 用 `child_process` 启动原生辅助程序，通过 stdin/stdout 的 JSON 行通信。
+- **浏览器音频**：Web Audio API（`AudioContext`、`OfflineAudioContext`、`ScriptProcessorNode`）、`navigator.mediaDevices.getUserMedia`；手动实现 RMS 人声检测、重采样和 PCM16 WAV 编解码。
+- **语音识别**：调用 DSH「语音输入」插件，本地 SenseVoice 负责唤醒词和请求转写。
+- **声纹识别**：`sherpa-onnx-node` 加载 3D-Speaker ERes2Net ONNX（16 kHz）提取声纹向量，再用余弦相似度比较。
+- **大模型与语音合成**：通过 DSH `llm` / `agentDefaultModel` 生成智能回应、确认语、会话路由和完成通知摘要；通过 `textToSpeech`（Read aloud）使用 DeepSeek TTS，`stella` 为女声、`tide` 为男声。
+- **macOS 原生**：Swift、AppKit（`NSStatusItem` 菜单栏图标与设置菜单）、Carbon 全局热键、NSEvent 全局监听、CGEvent tap 兜底；登录自启由 LaunchAgent 提供。
+- **配置与存储**：`@deepseek-ai/schemastery` 定义 Config 并投影为 JSON Schema，经 DSH `configEditor` 写回 profile 的 YAML；声纹数据保存在本地 JSON 文件。
+
+## 目录结构
+
+- `index.js` — Host 插件：配置校验、HTTP/SSE、热键辅助进程、声纹、路由、TTS、会话完成通知。
+- `client.js` — 浏览器模块：录音、本地唤醒词监听、提交、朗读、通知播放、设置表单与工具栏/状态槽位。
+- `helper/voice-hotkey.swift` — macOS 辅助程序；编译产物为 `bin/voice-hotkey`。负责全局热键、录音热键、菜单栏鲸鱼图标和设置菜单。
+- `cordis.patch.yml` — bundle 的默认配置层（insert `voice-loop` 行）。
+- `locale/zh.json`、`locale/en.json` — 插件显示名、简介和详情文档路径。
+- `docs/USAGE.zh.md`、`docs/USAGE.md` — 独立的使用说明。
+- `assets/deepseek-whale-white@2x.png`、`icon.svg` — 菜单栏图标和插件图标。
+
+## 运行流程
+
+1. Host 启动 `bin/voice-hotkey`，从它的 stdout 逐行读取 JSON；把设置写入它的 stdin。
+2. Host 在 `/api/voice-loop/events` 维持同源、已认证的 SSE 连接，并通过 `/api/voice-loop/action` 接收页面操作。
+3. `client.js` 在对话区注册「语音对话」按钮和底部状态行；`plugins.row.config` 槽位提供组件配置页。
+4. 用户说唤醒词：浏览器录音、转写后先由路由判断——普通对话走 `voiceChat`，由语音助手直接调用模型回答并只写入语音历史；只有明确要求新开会话、点名其他会话或明确在当前会话处理时，才切到目标会话并通过 composer 提交，Host 用 `watch` 记住刚提交的 session。按 ⌥Space 或点输入框语音按钮则直接作用于当前会话。
+5. Host 监听 `session/event`（`user/message`、`assistant/message`、`turn/end`）。本轮结束时把回复的 messageId 发给页面，页面调用 Read aloud 朗读。语音发起或明确要求「做完通知我」的任务，也会触发完成语音通知。
+
+## Host（index.js）
+
+- 导出 `apply(ctx, rawConfig)`、`inject` 和由 `@deepseek-ai/schemastery` 生成的 `Config`。配置校验失败不会挂载插件。
+- HTTP 入口：`GET /api/voice-loop/events` 推送 `hello`、`settings`、`reply`、`notice`、`helper` 等消息；`POST /api/voice-loop/action` 处理录音状态、watch、朗读、声纹、路由和配置保存。
+- 主要 action：`watch`、`cancelWatch`、`focus`、`listening`、`ack`、`wakeReply`、`speak`、`routeCommand`、`speakerStatus`、`speakerVerify`、`speakerEnroll`、`speakerReset`、`voiceChat`、`getVoiceHistory`、`getPluginConfig`、`updatePluginConfig`、`ping`。`voiceChat` 处理普通语音对话。主要路径是一个**隐藏的语音专用 DSH Agent 会话**：`ensureVoiceAgent` 用 `ctx.get('agentPresets').resolve('standard')` 并 `mount` 标准工具集，以 `ctx.agents.create({ meta: { origin: 'side', parentSession, agentPreset: 'standard', cwd }, agentOptions, setup })` 创建（会话 ID 持久化到 `~/.dsh/voice-loop/voice-agent-session.json`，再次使用或插件重载后通过 `ctx.agents.resume({ resumeSessionId, ... })` 恢复同一会话并保留上下文）。`origin: "side"` 的会话被 DSH 侧边栏的 `sessionVisible` 排除，不显示在工作区；会话路由候选也会排除 `side` / `subagent`。`runVoiceAgentTurn` 通过 `ctx.sessionController.prompt` 发送带语音回答要求前缀的用户消息，按 `source.rpcId` 确认自己的回合，等待 `turn/end` 并取最后一条非空 `assistant/message` 文本；因此语音助手拥有标准模式的完整工具（联网搜索、文件、命令等），可直接查天气等实时信息。回复会清理 Markdown 链接/标记后朗读。若隐藏 Agent 创建或回答失败，自动回退到 `generateVoiceChatReply`：用当前会话所选模型（缺省 `agentDefaultModel`）带最近 12 条本地语音对话作为上下文字符串回答，对时效性问题用路由给出的 `searchQuery`（缺省时按关键词判断）调用 `ctx.web.search` 获取资料，搜索失败如实说明；系统提示注入当前北京时间。隐藏 Agent 的会话事件不参与 `watch` 记录和完成通知。无论走哪条路径，都记录一条用户输入和一条助手回复（`sessionId: "voice"`），并通过 SSE 广播 `voiceHistory` 让打开的「对话记录」实时刷新。`getVoiceHistory` 只返回语音助手对话记录：在 `watch` 之后收到的下一条真实 `user/message`（即语音转写提交的输入）与其所在回合结束时的最终 `assistant/message` 文本成对保存，另外也包含 `voiceChat` 的直接对话；普通打字聊天不记录，也不读取历史会话日志。记录持久化到 `~/.dsh/voice-loop/conversation-history.json`（上限 4000 条，含 `sessionId`、`turn`、`messageId`、`seq`、时间）。返回包含 `scope: "voice"`、`sessionCount`（不含直接对话）、`total`、`hasMore`、`nextOffset` 和当页 `messages`；默认 `limit=80`、`offset=0` 从最新一页开始，`offset` 增加时向更早翻页，每页按时间正序。每条消息附带 `sessionTitle`（`readTitle`，缓存 60 秒）和 `sessionMaxTurn`，供「对话记录」弹窗显示会话标签并跳转；弹窗另有「加载更早的记录」按钮分页读取。`sessionId: "voice"` 的记录在弹窗中显示为「语音助手对话」，不可点击跳转。点击会话记录会关闭弹窗、必要时用 `uiWorkspace.openSession(sessionId)` 切换会话并等待挂接完成，再按 `data-chat-turn` 找到目标：虚拟列表未渲染时先用 wheel 事件暂停自动跟随，按轮次比例与已渲染轮次范围滚动，找到后用消息文本片段精确定位并高亮。
+- 会话跟踪：`watches` 按 session 记录是否有新用户消息和最后一条 assistant messageId。`turn/end` 时若 watch 命中，就发 `reply` 事件；页面的 Read aloud 会读最终回复。
+- 完成通知：`voiceOriginSessions` 标记由语音发起的会话（在 `watch` 时加入）；`explicitNotifySessions` 在 user/message 文本匹配「做完通知我／完成后告诉我／好了叫我」等说法时加入。`turn/end` 的 `completed` 且符合条件、且回复不会被前台直接朗读时，生成一条简短通知。`completedTurnKeys` 去重；没有客户端连接时 `pendingCompletionNotices` 最多暂存 12 条，新客户端连上后补发。
+- 语音识别与路由：根据当前会话、其他会话标题、最近对话和最近 6 条本地语音对话，用 `agentDefaultModel` 所选模型在 `chat` / `current` / `session` / `new` 中判断（`chat` 时附带联网搜索词 `searchQuery` 供回退直答使用）；候选列表排除 `origin` 为 `side` / `subagent` 的隐藏会话。需要操作具体工作区会话（包括涉及交互审批的任务）时，直接点名会话或明确要求新开会话，语音回合会提交到真实 DSH 会话执行并照常记录。`chat` 为默认（普通对话、闲聊、问答），解析失败或置信度不足也回退为 `chat`；只有明确要求新开会话、点名其他会话，或明确在当前会话处理时才选择 `current`/`session`/`new`。本地 SenseVoice 做唤醒词识别。直接对话回复后的追问在 15 秒窗口内继续走同一路由。
+- 声纹：本机 3dspeaker ERes2Net 16 kHz 模型，`~/.dsh/voice-loop/voiceprint.json` 保存最多 5 个模板；`speakerVerify` 用余弦相似度与多模板质心比较。`ownerVerifiedAt` 允许已确认的主人在语音任务中按较低分数继续打断（600 秒内）。
+- TTS：使用已启用的 Read aloud 的 `textToSpeech`/`llm` 服务；唤醒回应与确认语按命中组的音色合成并缓存。
+- 配置通过 `configEditor.edit(ctx.fiber.entry, ...)` 写回 profile 的 `cordis.patch.yml`；菜单栏切换和设置页表单共用这份配置，不再使用旧的 `~/.dsh/voice-loop/settings.json`。保存后普通字段触发插件重新加载。
+
+## 浏览器端（client.js）
+
+- 槽位：`conversation.input.right`（id `voice-loop`）、`conversation.composer.dock`（id `voice-loop-status`）、`plugins.row.config`（key `@local/dsh-voice-loop#voice-loop`，打开组件配置页）。
+- `voice-loop-status` 状态行现在是可点击按钮：点开 `role=menu` 快捷菜单，可开始/停止语音对话、切换 `autoRead` / `showStatusText` / `completeNotifications` / `voiceControl`、重新录入声纹、打开「对话记录」弹窗，或直接打开内嵌的 `VoiceLoopSettings` 设置弹窗。「对话记录」只汇总通过语音助手提交的语音输入及其对应回复（包括直接对话和转到其他会话执行的语音操作及结果），不包含普通打字聊天，也不回填旧会话日志中无法区分来源的历史消息。弹窗打开时，新问答通过 `voiceHistory` 推送实时追加，并显示「语音助手正在思考并回答…」的等待状态。弹窗外点或按 Escape 可关闭；语音控制关闭时状态行仍保留，可再打开同一菜单重新开启。状态图标使用插件的麦克风图标（`VoiceLoopStatusIcon`），带呼吸缩放和右侧声波闪动动画；`prefers-reduced-motion` 时静止。`showStatusText=false` 时只渲染该图标（仍带 `aria-label`、可点击，按钮宽 20px），其他状态文字和下拉箭头隐藏。`data-kind="error"` 时图标渐变色和声波改为红色，并使用更快的警告呼吸动画。
+- 快捷菜单和设置弹窗通过 `useDocumentPortal()` 挂到文档顶层，`position: fixed` 按入口按钮的 `getBoundingClientRect()` 定位（菜单 z-index 100000），因此能盖过右侧分栏；窗口缩放或滚动时菜单自动收起。
+- `ConversationController` 持有状态机（idle / starting / recording / transcribing / submitting / waiting / reading / awake 等）、SSE 订阅、watch 提交、朗读中止和设置快照。
+- `WakeEngine` 用 Web Audio 采集并做能量 VAD；把语音片段重采样为 16 kHz 单声道 PCM16 WAV，交给本机的 `sensevoice-local`。命中唤醒词后既可听唤醒词，也可直接识别请求；直接对话回复后继续 15 秒「可直接接着说」窗口，追问会再次经过路由（默认仍是直接对话，点到具体会话后则留在该会话）。
+- 打断：在 waiting/reading 阶段保留监听；其他会话回复或等待阶段命中唤醒词会中止当前朗读、取消旧 watch 并处理新命令。语音助手直接对话（隐藏 Agent）朗读回复期间，唤醒引擎切到 command 模式：任意真实用户语音即可打断并作为下一轮请求，带文本相似度回声过滤（与正在朗读的回复高度重合的转写视为回声并忽略）；「停」「停止」「等一下」「别说了」等停止词只取消朗读并保持 15 秒连续监听。`setBargeIn` 缩短了最大片段和静音判定。
+- 提交走 composer 的输入动作 `setDraft()/submit()`，不直接改 DOM。有未发送草稿时拒绝语音录入，不覆盖文字。
+- 朗读：`readAloud.plan()/synthesize()` 取 PCM，Web Audio 播放；`waitPlaybackDrained(player, signal)` 必须传 AbortSignal，停止时由 AbortController 中断。
+- 完成通知：`notificationQueue` 依次播放；语音忙碌时将 `notificationTimer` 延后。通知播放用独立的 `AudioContext`。
+
+## 配置
+
+`Config` 由 schemastery 定义并用于插件页表单。`cordis.patch.yml` 提供初始值：
+
+| 字段 | 默认 | 说明 |
+| --- | --- | --- |
+| `hotkey` | `option+space` | 主语音快捷键，需至少一个修饰键。 |
+| `voiceprintHotkey` | `control+option+v` | 重录声纹快捷键；空字符串禁用。 |
+| `autoRead` | `true` | 回复自动朗读。 |
+| `showStatusText` | `true` | 状态栏显示图标和状态文字；关闭后只显示可点击的动画图标。 |
+| `maxSeconds` | `60` | 手动录音最长秒数（3–120）。 |
+| `ackText` | `我在，请说。` | 智能回应失败时的兜底。 |
+| `voiceprint` | `true` | 主人声纹验证。 |
+| `voiceThreshold` | `0.6`（bundle 当前设为 `0.5`） | 声纹余弦阈值（0.3–0.95）。 |
+| `completeNotifications` | `true` | 语音发起或明确要求通知的任务完成后播报。 |
+| `voiceControl` | `true` | 语音控制总开关。 |
+| `wakeGroups` | 两组 | `word`、`aliases`、`voice`、`language`；空数组关闭唤醒词监听。 |
+
+`wakeGroups` 当前两组：`大肥鱼`（女声 `stella`，含同音别名）与 `小D小D`（男声 `tide`，含同音别名），`language` 为 `zh`。`voice` 省略时沿用 Read aloud 的音色。`language` 可选 `auto`/`zh`/`en`/`yue`/`ja`/`ko`。
+
+设置页字段：语音控制总开关、回复后自动朗读、显示状态文字、主人声纹验证、任务完成语音提醒、声纹严格度、最长录音时间、主语音快捷键、重新录入声纹快捷键、兜底回应文字、唤醒词和同音别名（含音色/语言）。快捷菜单也有「显示状态文字」；关闭后状态栏只保留可点击的麦克风动画图标。
+
+## 启动与数据
+
+- 登录自启：用户级 LaunchAgent `~/Library/LaunchAgents/com.deepseek.dsh.voice-loop.plist` 用 `/usr/bin/open -g -a /Applications/DeepSeek Harness.app` 后台启动 DSH。停用可删 plist，并执行 `launchctl bootout gui/$(id -u)/com.deepseek.dsh.voice-loop`。
+- 数据：`~/.dsh/voice-loop/voiceprint.json`（声纹模板）；模型在 `~/.dsh/voice-loop/models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx`（约 38 MB，本地推理）。
+- 依赖 DSH 的「语音输入」（本地 SenseVoice）与「朗读」插件；唤醒词监听只在 DSH 桌面应用打开时工作，需要麦克风权限。
+
+## 隐私与计费边界
+
+- 唤醒词匹配使用本机 SenseVoice；声纹比对在本机 Host 完成，原始语音不因声纹判断发送云端。
+- 唤醒后的请求使用「语音输入」当前选定的识别服务（当前为云端识别，可能计费）；自动朗读使用「朗读」插件（DeepSeek 云端 TTS，按字符计费）。
+- 智能确认和会话路由会向当前模型发起不写入会话的短辅助请求；完成通知会把最终回复文本（最多 5000 字）发给模型摘要后再 TTS。
+- 关闭插件会结束辅助进程、释放麦克风并关闭事件连接；不会删除模型、凭据或原设置。
+
+## 开发与排查
+
+- 语法检查：`node --check index.js && node --check client.js`。
+- Swift 辅助程序由 `helper/voice-hotkey.swift` 编译到 `bin/voice-hotkey`（swiftc -O）。
+- 故障排查：确认底部显示「请先唤醒· 或按 ⌥Space」；唤醒词是否可用取决于本地 SenseVoice 模型；「语音输入」/「朗读」需启用并有可用凭据；先检查输入框草稿、热键是否被占用、麦克风权限与声纹阈值。
+- 语音偶尔听错是同音字误差，可在唤醒词组里补别名；声纹阈值过高会把主人拒掉，过低会误使别人被打断。

@@ -1,0 +1,12 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="14.2" y="5.7" width="7.6" height="12.2" rx="3.8" fill="url(#voice-loop-a)"/>
+  <path d="M10.4 15.7v1.2a7.6 7.6 0 0 0 15.2 0v-1.2" stroke="url(#voice-loop-a)" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M18 24.5v4.1M13.9 28.6h8.2" stroke="url(#voice-loop-a)" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M27.1 9.5a6.7 6.7 0 0 1 0 9.5" stroke="#67C7FE" stroke-width="2" stroke-linecap="round" opacity="0.9"/>
+  <defs>
+    <linearGradient id="voice-loop-a" x1="10.8" y1="8.5" x2="27.5" y2="27.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67C7FE"/>
+      <stop offset="1" stop-color="#3F77D8"/>
+    </linearGradient>
+  </defs>
+</svg>

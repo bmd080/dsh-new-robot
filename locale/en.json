@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "语音助手",
+    "description": "Wake with “大肥鱼”, “小D小D”, or ⌥Space to talk to DSH: voice requests, spoken replies, continuous conversation, interruptions, voiceprint verification, and spoken completion notices. Configure shortcuts, voiceprint, wake words, auto-read, and notifications on the plugin page.",
+    "detail": "docs/USAGE.md"
+  }
+}

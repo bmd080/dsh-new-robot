@@ -1,0 +1,3010 @@
+/**
+ * Browser half of the voice loop.
+ *
+ *   global hotkey (Host) -> this page records -> speech.transcribe()
+ *   -> composer inputActions.setDraft()/submit() -> Host watches the turn
+ *   -> readAloud.plan()/synthesize() -> Web Audio playback
+ *
+ * It deliberately uses the composer's normal submission action and the
+ * installed voice-input / read-aloud Remote APIs instead of private DOM.
+ */
+window.__ModuleLoader__.load({
+  id: '@local/dsh-voice-loop',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const NS = 'voice-loop'
+    const EVENTS_PATH = '/api/voice-loop/events'
+    const ACTION_PATH = '/api/voice-loop/action'
+    const VOICE_CHAT_SESSION_ID = 'voice'
+
+    const zh = {
+      label: '语音对话',
+      'label.idle': '语音对话',
+      'label.starting': '请求麦克风…',
+      'label.recording': '结束并发送',
+      'label.transcribing': '识别中…',
+      'label.submitting': '提交中…',
+      'label.waiting': '等待回复…',
+      'label.reading': '停止朗读',
+      'label.awake': '已唤醒，请说…',
+      dismiss: '关闭',
+      'dock.starting': '正在请求麦克风… 再按 {hotkey} 取消',
+      'dock.recording': '正在听… 再按 {hotkey} 结束并发送',
+      'dock.transcribing': '正在识别… 再按 {hotkey} 取消',
+      'dock.submitting': '正在提交…',
+      'dock.waiting': '等待助手回复… 再按 {hotkey} 取消',
+      'dock.reading': '正在朗读回复… 再按 {hotkey} 停止',
+      'dock.wakeStarting': '正在启动唤醒词监听…',
+      'dock.wakeWatching': '请先唤醒· 或按 {hotkey}',
+      'dock.awake': '已唤醒，请说你的请求… 再按 {hotkey} 取消',
+      'dock.followUp': '正在听你说话… 可以直接接着说',
+      'notice.microphonePermission': '麦克风权限被拒绝。请在系统设置 → 隐私与安全性 → 麦克风中允许使用麦克风。',
+      'notice.microphoneUnavailable': '无法使用麦克风：{message}',
+      'notice.noDevice': '没有找到可用的麦克风。',
+      'notice.emptyTranscript': '没有识别到语音，请再试一次。',
+      'notice.tooShort': '录音太短，请说长一点，再按 {hotkey} 结束。',
+      'notice.locked': '输入框现在不可用，请稍后再试。',
+      'notice.draftNotEmpty': '输入框里已有草稿。请先发送或清空它，再使用语音对话。',
+      'notice.noSession': '没有找到当前会话。',
+      'notice.sttUnavailable': '语音识别服务不可用。请确认「语音输入」插件已启用并准备好识别服务。',
+      'notice.sttFailed': '语音识别失败：{message}',
+      'notice.hostUnavailable': '无法通知语音循环服务。识别结果已放进草稿，请手动发送。',
+      'notice.ttsUnavailable': '朗读不可用。请确认「朗读」插件已启用，并已登录 DeepSeek 或配置 API Key。',
+      'notice.ttsFailed': '朗读失败：{message}',
+      'notice.noReadableText': '这条回复没有可朗读的文字。',
+      'notice.waitTimeout': '没有等到助手回复，已取消这次语音对话。',
+      'notice.replyFailed': '助手没有生成可朗读的回复（{reason}）。',
+      'notice.hotkeyFailed': '全局热键不可用：{message}。仍可点击工具栏的「语音对话」按钮。',
+      'notice.hotkeyConfig': '全局热键配置无效：{message}。仍可点击工具栏的「语音对话」按钮。',
+      'notice.connection': '无法连接语音对话服务。请检查插件是否已启用，然后刷新页面重试。',
+      'notice.cancelled': '已取消语音对话。',
+      'notice.wakeUnavailable': '唤醒词监听不可用：{message}。可以继续用 {hotkey} 或点「语音对话」。',
+      'notice.wakeFailed': '唤醒词识别失败：{message}。可以继续用 {hotkey}。',
+      'notice.wakeAckFailed': '唤醒语音回复播放失败：{message}。请直接说你的请求。',
+      'notice.routeFailed': '没判断出该在哪个 DSH 会话里处理，这次没有提交。请明确说出会话名，或切到目标会话后再叫我。',
+      'notice.chatFailed': '语音助手回答失败：{message}',
+      'notice.enrolling': '正在重新录入声纹：请自然说一句话（已录 {detail}/3）。',
+      'notice.enrollingTimeout': '重新录入声纹超时，已取消。下一次说「大肥鱼」时会重新自动建档。',
+      'notice.voiceprintResetFailed': '重新录入声纹失败：{message}',
+      'notice.voiceControlOff': '大肥鱼语音控制已关闭。点击菜单栏的鲸鱼图标，在菜单里重新开启。',
+      'title': '语音对话（{hotkey}）',
+    }
+
+    const en = {
+      label: 'Voice loop',
+      'label.idle': 'Voice loop',
+      'label.starting': 'Requesting microphone…',
+      'label.recording': 'Stop and send',
+      'label.transcribing': 'Transcribing…',
+      'label.submitting': 'Submitting…',
+      'label.waiting': 'Waiting for reply…',
+      'label.reading': 'Stop reading',
+      'label.awake': 'Awake — speak…',
+      dismiss: 'Dismiss',
+      'dock.starting': 'Requesting the microphone… press {hotkey} to cancel',
+      'dock.recording': 'Listening… press {hotkey} to stop and send',
+      'dock.transcribing': 'Transcribing… press {hotkey} to cancel',
+      'dock.submitting': 'Submitting…',
+      'dock.waiting': 'Waiting for the assistant… press {hotkey} to cancel',
+      'dock.reading': 'Reading the reply aloud… press {hotkey} to stop',
+      'dock.wakeStarting': 'Starting wake-word listening…',
+      'dock.wakeWatching': 'Listening for the wake word “{word}” · press {hotkey} to talk',
+      'dock.awake': 'Awake — say your request… press {hotkey} to cancel',
+      'dock.followUp': 'Listening for your follow-up… just keep talking',
+      'notice.microphonePermission': 'Microphone permission was denied. Allow microphone access in System Settings → Privacy & Security → Microphone.',
+      'notice.microphoneUnavailable': 'Cannot use the microphone: {message}',
+      'notice.noDevice': 'No microphone is available.',
+      'notice.emptyTranscript': 'No speech was recognized. Try again.',
+      'notice.tooShort': 'The recording was too short. Speak a little longer, then press {hotkey} to stop.',
+      'notice.locked': 'The composer is busy. Please try again in a moment.',
+      'notice.draftNotEmpty': 'The composer already has a draft. Send or clear it before using the voice loop.',
+      'notice.noSession': 'No current session was found.',
+      'notice.sttUnavailable': 'Speech recognition is unavailable. Make sure the Voice input plugin is enabled and its recognizer is ready.',
+      'notice.sttFailed': 'Speech recognition failed: {message}',
+      'notice.hostUnavailable': 'Could not reach the voice loop service. The transcript is in the draft; send it manually.',
+      'notice.ttsUnavailable': 'Read aloud is unavailable. Make sure the Read aloud plugin is enabled and a DeepSeek account or API key is signed in.',
+      'notice.ttsFailed': 'Read aloud failed: {message}',
+      'notice.noReadableText': 'This reply has no text to read aloud.',
+      'notice.waitTimeout': 'No assistant reply arrived, so the voice loop was cancelled.',
+      'notice.replyFailed': 'The assistant produced no readable reply ({reason}).',
+      'notice.hotkeyFailed': 'The global hotkey is unavailable: {message}. You can still click the Voice loop button in the composer toolbar.',
+      'notice.hotkeyConfig': 'The global hotkey setting is invalid: {message}. You can still click the Voice loop button in the composer toolbar.',
+      'notice.connection': 'Could not connect to the voice loop service. Check that the plugin is enabled, then reload the page.',
+      'notice.cancelled': 'Voice loop cancelled.',
+      'notice.wakeUnavailable': 'Wake-word listening is unavailable: {message}. You can still use {hotkey} or the Voice loop button.',
+      'notice.wakeFailed': 'Wake-word recognition failed: {message}. You can still use {hotkey}.',
+      'notice.wakeAckFailed': 'The wake acknowledgement could not play: {message}. Just say your request.',
+      'notice.routeFailed': 'I could not determine which DSH session this belongs to, so nothing was sent. Name the session or switch to it and ask again.',
+      'notice.chatFailed': 'The voice assistant could not answer: {message}',
+      'notice.enrolling': 'Re-enrolling voiceprint: say a natural sentence (recorded {detail}/3).',
+      'notice.enrollingTimeout': 'Voiceprint enrollment timed out and was cancelled. The next “大肥鱼” will start a fresh voiceprint automatically.',
+      'notice.voiceprintResetFailed': 'Voiceprint enrollment failed: {message}',
+      'notice.voiceControlOff': 'Voice control is off. Click the whale in the menu bar and turn it on from its menu.',
+      'title': 'Voice loop ({hotkey})',
+    }
+
+    const CSS = `
+.dsh-vl-trigger {
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 7px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary, #6b7280);
+  font: inherit; font-size: 12px; line-height: 1; cursor: pointer; white-space: nowrap; flex: none;
+}
+.dsh-vl-trigger:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary, inherit);
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.12));
+}
+.dsh-vl-trigger:disabled { opacity: 0.5; cursor: default; }
+.dsh-vl-trigger[data-phase="recording"], .dsh-vl-trigger[data-phase="reading"] {
+  color: var(--dsw-alias-brand-primary, #4477dd);
+}
+.dsh-vl-trigger svg { display: block; flex: none; }
+.dsh-vl-spinner {
+  display: inline-block; width: 13px; height: 13px; box-sizing: border-box; flex: none;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: dsh-vl-spin 0.8s linear infinite;
+}
+@keyframes dsh-vl-spin { to { transform: rotate(360deg); } }
+.dsh-vl-dock {
+  position: relative; display: flex; align-items: center; gap: 8px; min-height: 22px; padding: 0 10px 6px;
+  font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary, #6b7280);
+}
+.dsh-vl-dock[data-kind="error"] { color: var(--dsw-alias-state-error-primary, #c74444); }
+.dsh-vl-dock-icon {
+  display: inline-flex; flex: none; width: 16px; height: 16px;
+  animation: dsh-vl-icon-breathe 1.55s ease-in-out infinite;
+  transform-origin: 50% 55%;
+}
+.dsh-vl-dock-icon svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.dsh-vl-dock-icon-wave { animation: dsh-vl-icon-wave 1.55s ease-in-out infinite; }
+.dsh-vl-dock[data-kind="error"] .dsh-vl-dock-icon { animation: dsh-vl-icon-error 1.05s ease-in-out infinite; }
+.dsh-vl-dock[data-kind="error"] .dsh-vl-dock-icon-stop-a { stop-color: #FF7A7A; }
+.dsh-vl-dock[data-kind="error"] .dsh-vl-dock-icon-stop-b { stop-color: #D93636; }
+.dsh-vl-dock[data-kind="error"] .dsh-vl-dock-icon-wave { stroke: #FF7A7A; animation-duration: 0.9s; }
+@keyframes dsh-vl-icon-breathe {
+  0%, 100% { opacity: 0.68; transform: scale(0.94); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+@keyframes dsh-vl-icon-wave {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+@keyframes dsh-vl-icon-error {
+  0%, 100% { opacity: 0.62; transform: scale(0.93); }
+  50% { opacity: 1; transform: scale(1.13); }
+}
+.dsh-vl-dock-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dsh-vl-dock-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
+  border: 0; padding: 0; margin: 0; background: transparent; color: inherit;
+  font: inherit; line-height: inherit; text-align: left; cursor: pointer;
+  border-radius: 5px;
+}
+.dsh-vl-dock-main:hover .dsh-vl-dock-text { text-decoration: underline; text-underline-offset: 2px; }
+.dsh-vl-dock-main:hover .dsh-vl-dock-caret { opacity: 1; }
+.dsh-vl-dock-main-icon-only { flex: none; width: auto; gap: 0; padding: 2px; }
+.dsh-vl-dock-caret { flex: none; opacity: 0.55; font-size: 10px; line-height: 1; }
+.dsh-vl-dock-menu {
+  position: fixed; left: 8px; bottom: 8px; z-index: 100000;
+  width: min(270px, calc(100vw - 16px)); box-sizing: border-box; padding: 6px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.35));
+  border-radius: 10px; background: var(--dsw-alias-bg-layer-2, #242424);
+  color: var(--dsw-alias-label-primary, #eeeeee);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.28); font-size: 13px;
+}
+.dsh-vl-dock-menu-title { padding: 5px 8px; font-size: 11px; opacity: 0.65; }
+.dsh-vl-dock-menu-btn {
+  display: flex; width: 100%; align-items: center; justify-content: space-between;
+  gap: 12px; border: 0; border-radius: 6px; padding: 6px 8px; margin: 0;
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.dsh-vl-dock-menu-btn:hover { background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.12)); }
+.dsh-vl-dock-menu-btn:disabled { opacity: 0.45; cursor: default; }
+.dsh-vl-dock-menu-state { flex: none; color: var(--dsw-alias-label-secondary, #8a8a8a); font-size: 12px; }
+.dsh-vl-dock-menu-sep { height: 1px; margin: 4px 0; background: var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.25)); }
+.dsh-vl-dock-menu-error { padding: 4px 8px; color: var(--dsw-alias-state-error-primary, #c74444); font-size: 12px; }
+.dsh-vl-settings-backdrop {
+  position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center;
+  justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.35);
+}
+.dsh-vl-settings-panel {
+  width: min(760px, 100%); max-height: min(84vh, 760px); overflow: auto;
+  box-sizing: border-box; padding: 16px 20px; border-radius: 12px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.35));
+  background: var(--dsw-alias-bg-layer-2, #242424);
+  color: var(--dsw-alias-label-primary, #eeeeee);
+  box-shadow: 0 16px 60px rgba(0, 0, 0, 0.45); font-size: 13px;
+}
+.dsh-vl-settings-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 4px; font-size: 15px; font-weight: 600;
+}
+.dsh-vl-history-panel {
+  display: flex; flex-direction: column; overflow: hidden;
+  width: min(720px, 100%); height: min(78vh, 680px);
+}
+.dsh-vl-history-meta { flex: none; margin: 2px 0 10px; font-size: 12px; opacity: 0.65; }
+.dsh-vl-history-list {
+  flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
+  gap: 10px; padding: 2px 4px 2px 0;
+}
+.dsh-vl-history-item {
+  flex: none; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.28));
+  background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.08));
+  width: 100%; box-sizing: border-box; color: inherit; text-align: left;
+  font: inherit; font-size: 13px; line-height: 1.55; cursor: pointer;
+}
+.dsh-vl-history-item:hover { border-color: var(--dsw-alias-brand-primary, #67c7fe); }
+.dsh-vl-history-local { cursor: default; }
+.dsh-vl-history-local:hover { border-color: var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.28)); }
+.dsh-vl-history-pending { opacity: 0.65; font-size: 13px; font-style: italic; cursor: default; }
+.dsh-vl-history-item[data-role="user"] {
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.16));
+}
+.dsh-vl-history-role {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 4px; font-size: 11px; opacity: 0.65;
+}
+.dsh-vl-history-session {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.35));
+  border-radius: 999px; padding: 0 7px; font-size: 11px;
+}
+.dsh-vl-history-time { opacity: 0.55; }
+.dsh-vl-history-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dsh-vl-history-status { padding: 24px 8px; text-align: center; font-size: 13px; opacity: 0.7; }
+.dsh-vl-history-status[data-kind="error"] { color: var(--dsw-alias-state-error-primary, #c74444); opacity: 1; }
+.dsh-vl-history-more { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.dsh-vl-history-more-btn {
+  font: inherit; font-size: 12px; color: inherit; cursor: pointer;
+  padding: 4px 12px; border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.35));
+  background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.08));
+}
+.dsh-vl-history-more-btn:hover:not(:disabled) { border-color: var(--dsw-alias-brand-primary, #67c7fe); }
+.dsh-vl-history-more-btn:disabled { opacity: 0.6; cursor: default; }
+.dsh-vl-history-more-error { font-size: 12px; color: var(--dsw-alias-state-error-primary, #c74444); }
+@keyframes dsh-vl-jump-flash {
+  0% { outline: 2px solid rgba(103, 199, 254, 0.85); background-color: rgba(103, 199, 254, 0.12); }
+  100% { outline: 2px solid transparent; background-color: transparent; }
+}
+.dsh-vl-jump-highlight { animation: dsh-vl-jump-flash 1.8s ease-out; border-radius: 8px; }
+.dsh-vl-dock-close {
+  flex: none; border: 0; border-radius: 5px; padding: 1px 5px; background: transparent;
+  color: inherit; font: inherit; font-size: 12px; cursor: pointer; opacity: 0.75;
+}
+.dsh-vl-dock-close:hover { opacity: 1; background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.12)); }
+.dsh-vl-dock-close:focus-visible, .dsh-vl-dock-main:focus-visible,
+.dsh-vl-dock-menu-btn:focus-visible, .dsh-vl-trigger:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, #4477dd); outline-offset: 2px;
+}
+@media (max-width: 560px) { .dsh-vl-label { display: none; } }
+@media (prefers-reduced-motion: reduce) { .dsh-vl-spinner, .dsh-vl-dock-icon, .dsh-vl-dock-icon-wave { animation: none; } }
+`
+
+    function errorMessage(error) {
+      if (error && typeof error === 'object') {
+        if (typeof error.details?.reason === 'string') return error.details.reason
+        if (typeof error.message === 'string' && error.message !== '') return error.message
+      }
+      return String(error)
+    }
+
+    function codedError(code, detail) {
+      const error = new Error(detail ?? code)
+      error.voiceLoopCode = code
+      return error
+    }
+
+    function classifyCaptureError(error) {
+      if (error && error.voiceLoopCode) return error.voiceLoopCode
+      if (typeof DOMException !== 'undefined' && error instanceof DOMException) {
+        if (error.name === 'NotAllowedError' || error.name === 'SecurityError') return 'permission'
+        if (error.name === 'NotFoundError' || error.name === 'OverconstrainedError') return 'noDevice'
+        if (error.name === 'NotReadableError' || error.name === 'TrackStartError') return 'unavailable'
+      }
+      return 'unavailable'
+    }
+
+    function encodeWave(samples) {
+      const bytes = new Uint8Array(44 + samples.length * 2)
+      const view = new DataView(bytes.buffer)
+      const text = (at, value) => { for (let i = 0; i < value.length; i++) bytes[at + i] = value.charCodeAt(i) }
+      text(0, 'RIFF'); view.setUint32(4, bytes.length - 8, true); text(8, 'WAVE'); text(12, 'fmt ')
+      view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true)
+      view.setUint32(24, 16000, true); view.setUint32(28, 32000, true)
+      view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data')
+      view.setUint32(40, samples.length * 2, true)
+      for (let i = 0; i < samples.length; i++) {
+        const sample = Math.max(-1, Math.min(1, samples[i]))
+        view.setInt16(44 + i * 2, Math.round(sample * (sample < 0 ? 32768 : 32767)), true)
+      }
+      return bytes
+    }
+
+    function audioBase64(bytes) {
+      let text = ''
+      for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192))
+      return btoa(text)
+    }
+
+    function bytesFromBase64(text) {
+      const binary = atob(text)
+      const bytes = new Uint8Array(binary.length)
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+      return bytes
+    }
+
+    /**
+     * The capture/resampling path mirrors DSH's MIT-licensed voice-input
+     * recorder: MediaRecorder -> decodeAudioData -> 16 kHz mono PCM16 WAV.
+     */
+    class VoiceCapture {
+      constructor(onProblem) {
+        this.onProblem = onProblem
+        this.stream = undefined
+        this.recorder = undefined
+        this.context = undefined
+        this.chunks = []
+        this.disposed = false
+        this.disposal = undefined
+        this.disappearing = false
+      }
+
+      async start() {
+        const devices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined
+        if (!devices || typeof devices.getUserMedia !== 'function') throw codedError('unavailable')
+        if (typeof MediaRecorder === 'undefined') throw codedError('unavailable')
+        let stream
+        try {
+          stream = await devices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            video: false,
+          })
+        } catch (error) {
+          const code = classifyCaptureError(error)
+          throw codedError(code, error instanceof Error ? error.message : String(error))
+        }
+        if (this.disposed) {
+          stream.getTracks().forEach((track) => { track.stop() })
+          throw codedError('cancelled')
+        }
+        this.stream = stream
+        this.context = new AudioContext()
+        try {
+          this.recorder = new MediaRecorder(stream)
+          this.recorder.ondataavailable = (event) => {
+            if (!this.disposed && event.data.size > 0) this.chunks.push(event.data)
+          }
+          this.recorder.onerror = () => { this.problem('interrupted') }
+          this.recorder.start()
+          for (const track of stream.getAudioTracks()) {
+            track.addEventListener('ended', () => { this.problem('interrupted') }, { once: true })
+          }
+        } catch (error) {
+          await this.dispose()
+          throw error
+        }
+      }
+
+      problem(code) {
+        if (this.disposed || this.disappearing) return
+        this.disappearing = true
+        try { this.onProblem?.(code) } catch {}
+      }
+
+      async stop(maxSeconds) {
+        const recorder = this.recorder
+        const context = this.context
+        if (!recorder || !context || recorder.state !== 'recording') {
+          await this.dispose()
+          throw codedError('tooShort')
+        }
+        try {
+          await new Promise((resolve, reject) => {
+            recorder.onstop = () => { resolve() }
+            recorder.onerror = () => { reject(codedError('interrupted')) }
+            recorder.stop()
+          })
+          this.stream?.getTracks().forEach((track) => { track.stop() })
+          if (this.disposed) throw codedError('cancelled')
+          const blob = new Blob(this.chunks, { type: recorder.mimeType })
+          if (blob.size === 0) throw codedError('emptyTranscript')
+          const decoded = await context.decodeAudioData(await blob.arrayBuffer())
+          if (this.disposed) throw codedError('cancelled')
+          if (decoded.duration < 0.2) throw codedError('tooShort')
+          const frames = Math.max(1, Math.floor(Math.min(decoded.duration, maxSeconds) * 16000))
+          const offline = new OfflineAudioContext(1, frames, 16000)
+          const source = offline.createBufferSource()
+          source.buffer = decoded
+          source.connect(offline.destination)
+          source.start()
+          const resampled = await offline.startRendering()
+          if (this.disposed) throw codedError('cancelled')
+          return encodeWave(resampled.getChannelData(0))
+        } finally {
+          await this.dispose()
+        }
+      }
+
+      dispose() {
+        if (this.disposal) return this.disposal
+        this.disposed = true
+        this.disposal = (async () => {
+          if (this.recorder?.state === 'recording') {
+            try { this.recorder.stop() } catch {}
+          }
+          try { this.stream?.getTracks().forEach((track) => { track.stop() }) } catch {}
+          this.stream = undefined
+          const context = this.context
+          this.context = undefined
+          this.analyser = undefined
+          this.chunks = []
+          try { if (context && context.state !== 'closed') await context.close() } catch {}
+        })()
+        return this.disposal
+      }
+    }
+
+    /** Web Audio playback adapted from DSH's MIT-licensed read-aloud player. */
+    function createPcmPlayer() {
+      const context = new AudioContext()
+      const playing = new Set()
+      let end = 0
+      let closed = false
+      return {
+        context,
+        async resume() { if (context.state === 'suspended') await context.resume() },
+        enqueue(pcm, sampleRate) {
+          if (closed || pcm.byteLength < 2) return
+          const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength)
+          const buffer = context.createBuffer(1, pcm.byteLength >> 1, sampleRate)
+          const channel = buffer.getChannelData(0)
+          for (let i = 0; i < channel.length; i++) channel[i] = view.getInt16(i * 2, true) / 32768
+          const source = context.createBufferSource()
+          source.buffer = buffer
+          source.connect(context.destination)
+          const start = Math.max(end, context.currentTime + 0.03)
+          source.start(start)
+          end = start + buffer.duration
+          playing.add(source)
+          source.addEventListener('ended', () => { playing.delete(source) }, { once: true })
+        },
+        bufferedSeconds: () => Math.max(0, end - context.currentTime),
+        close() {
+          if (closed) return
+          closed = true
+          for (const source of playing) { try { source.stop() } catch {} }
+          playing.clear()
+          try { void context.close() } catch {}
+        },
+      }
+    }
+
+    function sleep(ms, signal) {
+      return new Promise((resolve) => {
+        let timer
+        const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve() }
+        timer = setTimeout(done, ms)
+        signal?.addEventListener('abort', done, { once: true })
+        if (signal?.aborted) done()
+      })
+    }
+
+    async function waitBufferedBelow(player, targetMs, signal) {
+      for (;;) {
+        if (signal.aborted) return
+        const excess = player.bufferedSeconds() * 1000 - targetMs
+        if (excess <= 0) return
+        await sleep(Math.max(20, Math.ceil(excess) + 20), signal)
+      }
+    }
+
+    async function waitPlaybackDrained(player, signal) {
+      for (;;) {
+        if (signal.aborted) return
+        const left = player.bufferedSeconds()
+        if (left <= 0.005) return
+        await sleep(Math.max(20, Math.ceil(left * 1000)), signal)
+      }
+    }
+
+    function normalizeWakeText(text) {
+      return String(text ?? '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
+    }
+
+    /**
+     * Turn configured wake groups into normalized term entries. Every term
+     * keeps the voice and language hint of the group it belongs to, because
+     * e.g. 大肥鱼 can be female while 小D小D is male.
+     */
+    function buildWakeTerms(groups) {
+      const byTerm = new Map()
+      for (const group of Array.isArray(groups) ? groups : []) {
+        if (!group || typeof group.word !== 'string') continue
+        const option = {
+          wakeWord: group.word,
+          voice: typeof group.voice === 'string' ? group.voice : '',
+          language: typeof group.language === 'string' ? group.language : '',
+        }
+        const add = (raw) => {
+          if (typeof raw !== 'string') return
+          const normalized = normalizeWakeText(raw)
+          if (normalized === '') return
+          byTerm.set(normalized, { term: normalized, option })
+          // SenseVoice writes an English D as d/D, but may pick a homophone in Chinese.
+          if (normalized.includes('d')) {
+            for (const homophone of ['迪', '狄', '笛', '蒂', '地', '底', '弟', '第', '滴', '递', '帝', '低']) {
+              const variant = normalized.replaceAll('d', homophone)
+              if (!byTerm.has(variant)) byTerm.set(variant, { term: variant, option })
+            }
+          }
+        }
+        add(group.word)
+        for (const alias of Array.isArray(group.aliases) ? group.aliases : []) add(alias)
+      }
+      return [...byTerm.values()].sort((a, b) => b.term.length - a.term.length)
+    }
+
+    /**
+     * Find a wake phrase in a transcript while keeping a map back to the
+     * original characters, so the rest of a one-shot utterance survives
+     * without punctuation or wake-word leftovers.
+     */
+    function matchWakePhrase(text, terms, leadingOnly = false) {
+      const chars = []
+      const map = []
+      for (let i = 0; i < text.length; i++) {
+        const lower = text[i].toLowerCase()
+        if (/[\s\p{P}\p{S}]/u.test(lower)) continue
+        chars.push(lower)
+        map.push(i)
+      }
+      const normalized = chars.join('')
+      let best = null
+      for (const entry of terms) {
+        const term = typeof entry === 'string' ? entry : entry.term
+        if (typeof term !== 'string' || term === '') continue
+        const at = normalized.indexOf(term)
+        if (at < 0) continue
+        if (leadingOnly && at !== 0) continue
+        if (best === null || at < best.at || (at === best.at && term.length > best.term.length)) {
+          best = { term, at, end: at + term.length, entry }
+        }
+      }
+      if (best === null) return null
+      const leading = best.at === 0
+      // Only a wake word at the very beginning is a wake invocation to strip.
+      // A mid-sentence mention (for example "你的名字就叫大肥鱼") is content:
+      // keep the whole utterance instead of dropping everything before it.
+      const rest = leading
+        ? text.slice(map[best.end - 1] + 1).replace(/^[\s\p{P}\p{S}]+/u, '').trim()
+        : text.trim()
+      return { term: best.term, rest, option: typeof best.entry === 'string' ? null : best.entry.option, leading }
+    }
+
+    async function samplesToWakeWave(samples, sampleRate) {
+      const frames = Math.max(1, Math.round(samples.length * 16000 / sampleRate))
+      const offline = new OfflineAudioContext(1, frames, 16000)
+      const buffer = offline.createBuffer(1, Math.max(1, samples.length), sampleRate)
+      if (samples.length > 0) buffer.copyToChannel(samples, 0)
+      const source = offline.createBufferSource()
+      source.buffer = buffer
+      source.connect(offline.destination)
+      source.start()
+      const rendered = await offline.startRendering()
+      return encodeWave(rendered.getChannelData(0))
+    }
+
+    /**
+     * Always-on local wake-word listener.
+     *
+     * Raw microphone blocks never leave the page. A cheap RMS voice-activity
+     * gate accumulates one spoken utterance after a pause, then asks the
+     * Host-local SenseVoice provider to transcribe that short 16 kHz WAV.
+     * Only the matched wake word switches the engine into command mode (or a
+     * same-utterance request is submitted whole).
+     */
+    class WakeEngine {
+      constructor(controller, options) {
+        this.controller = controller
+        this.providerId = options.providerId
+        this.language = options.language
+        this.baseLanguage = options.language
+        this.terms = options.terms
+        this.stopped = false
+        this.running = false
+        this.mode = 'wake'
+        this.paused = false
+        this.stream = undefined
+        this.context = undefined
+        this.source = undefined
+        this.processor = undefined
+        this.sink = undefined
+        this.sampleRate = 48000
+        this.silenceMs = 0
+        this.totalMs = 0
+        this.blocks = []
+        this.preRoll = []
+        this.aboveCount = 0
+        this.active = false
+        this.activeThreshold = 0.012
+        this.noiseFloor = 0.004
+        this.endSilenceMs = 800
+        this.maxSegmentMs = 8000
+        this.abort = new AbortController()
+      }
+
+      async start() {
+        if (this.running) return
+        const devices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined
+        if (!devices || typeof devices.getUserMedia !== 'function') throw codedError('unavailable')
+        const stream = await devices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          video: false,
+        })
+        if (this.stopped) {
+          stream.getTracks().forEach((track) => { track.stop() })
+          throw codedError('cancelled')
+        }
+        this.stream = stream
+        const context = new AudioContext()
+        this.context = context
+        this.sampleRate = context.sampleRate
+        try {
+          if (context.state === 'suspended') await context.resume()
+          if (this.stopped) throw codedError('cancelled')
+          const source = context.createMediaStreamSource(stream)
+          const processor = context.createScriptProcessor(4096, 1, 1)
+          this.source = source
+          this.processor = processor
+          processor.onaudioprocess = (event) => {
+            this.onBlock(event.inputBuffer.getChannelData(0))
+          }
+          // A zero-gain sink keeps the ScriptProcessor alive without feeding the mic to the speakers.
+          const sink = context.createGain()
+          sink.gain.value = 0
+          this.sink = sink
+          source.connect(processor)
+          processor.connect(sink)
+          sink.connect(context.destination)
+          for (const track of stream.getAudioTracks()) {
+            track.addEventListener('ended', () => {
+              if (!this.stopped) this.controller.onWakeProblem('the microphone was disconnected')
+            }, { once: true })
+          }
+          this.running = true
+        } catch (error) {
+          this.stop()
+          throw error
+        }
+      }
+
+      stop() {
+        if (this.stopped) return
+        this.stopped = true
+        this.running = false
+        try { this.abort.abort() } catch {}
+        try { if (this.processor) this.processor.onaudioprocess = null } catch {}
+        for (const node of [this.source, this.processor, this.sink]) {
+          try { node?.disconnect() } catch {}
+        }
+        try {
+          if (this.context && this.context.state !== 'closed') void this.context.close().catch(() => {})
+        } catch {}
+        try { this.stream?.getTracks().forEach((track) => { track.stop() }) } catch {}
+        this.source = undefined
+        this.processor = undefined
+        this.sink = undefined
+        this.context = undefined
+        this.stream = undefined
+        this.blocks = []
+        this.preRoll = []
+        this.active = false
+      }
+
+      resetSegment() {
+        this.active = false
+        this.blocks = []
+        this.preRoll = []
+        this.silenceMs = 0
+        this.totalMs = 0
+        this.aboveCount = 0
+      }
+
+      setMode(mode) {
+        this.mode = mode
+        this.resetSegment()
+      }
+
+      setBargeIn(enabled) {
+        const on = enabled === true
+        this.maxSegmentMs = on ? 3000 : 8000
+        this.endSilenceMs = on ? 600 : 800
+      }
+
+      resumeListening() {
+        this.paused = false
+        this.resetSegment()
+      }
+
+      pauseListening() {
+        this.paused = true
+        this.resetSegment()
+      }
+
+      setLanguage(language) {
+        if (typeof language === 'string' && language !== '') this.language = language
+      }
+
+      playChime() {
+        if (this.context === undefined) return
+        try {
+          const now = this.context.currentTime
+          const gain = this.context.createGain()
+          gain.gain.setValueAtTime(0.0001, now)
+          gain.gain.exponentialRampToValueAtTime(0.045, now + 0.015)
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22)
+          gain.connect(this.context.destination)
+          const oscillator = this.context.createOscillator()
+          oscillator.type = 'sine'
+          oscillator.frequency.setValueAtTime(740, now)
+          oscillator.frequency.exponentialRampToValueAtTime(1100, now + 0.16)
+          oscillator.connect(gain)
+          oscillator.start(now)
+          oscillator.stop(now + 0.24)
+        } catch {}
+      }
+
+      onBlock(input) {
+        if (this.stopped || this.paused) return
+        let sum = 0
+        for (let i = 0; i < input.length; i++) sum += input[i] * input[i]
+        const rms = Math.sqrt(sum / Math.max(1, input.length))
+        const ms = input.length / this.sampleRate * 1000
+        if (!this.active) {
+          this.noiseFloor = this.noiseFloor * 0.98 + rms * 0.02
+          const threshold = Math.max(0.012, this.noiseFloor * 4)
+          this.preRoll.push(new Float32Array(input))
+          if (this.preRoll.length > 4) this.preRoll.shift()
+          if (rms > threshold) this.aboveCount += 1
+          else this.aboveCount = 0
+          if (this.aboveCount >= 2) {
+            this.active = true
+            this.activeThreshold = threshold
+            this.blocks = this.preRoll.slice()
+            this.totalMs = this.blocks.length * ms
+            this.silenceMs = 0
+            this.aboveCount = 0
+            this.preRoll = []
+          }
+          return
+        }
+        this.blocks.push(new Float32Array(input))
+        this.totalMs += ms
+        if (rms > this.activeThreshold) this.silenceMs = 0
+        else this.silenceMs += ms
+        if (this.silenceMs >= this.endSilenceMs || this.totalMs >= this.maxSegmentMs) this.finalizeSegment()
+      }
+
+      finalizeSegment() {
+        const blocks = this.blocks
+        this.resetSegment()
+        if (blocks.length === 0) return
+        let length = 0
+        for (const block of blocks) length += block.length
+        const samples = new Float32Array(length)
+        let offset = 0
+        for (const block of blocks) { samples.set(block, offset); offset += block.length }
+        this.paused = true
+        if (length < this.sampleRate * 0.25) {
+          this.paused = false
+          return
+        }
+        void this.recognize(samples)
+      }
+
+      async recognize(samples) {
+        try {
+          const wav = await samplesToWakeWave(samples, this.sampleRate)
+          if (this.stopped) return
+          const speech = this.controller.ctx.remote?.speech
+          if (!speech || typeof speech.transcribe !== 'function') throw new Error('speech service unavailable')
+          const result = await speech.transcribe({
+            audioBase64: audioBase64(wav),
+            providerId: this.providerId,
+            language: this.language,
+          }, this.abort.signal)
+          if (this.stopped) return
+          if (!result?.ok) throw new Error(errorMessage(result?.error))
+          const text = typeof result.value?.text === 'string' ? result.value.text.trim() : ''
+          if (this.mode === 'wake') {
+            const found = matchWakePhrase(text, this.terms)
+            if (found !== null) {
+              const allowed = await this.controller.confirmOwner(wav)
+              if (this.stopped) return
+              if (!allowed) { this.resumeListening(); return }
+              this.controller.onWakePhrase(found.rest, found.term, found.option)
+            } else {
+              this.resumeListening()
+            }
+          } else if (text !== '') {
+            if (this.controller.enrollment !== null) {
+              await this.controller.captureVoiceprintSample(wav)
+              if (this.stopped) return
+              this.resumeListening()
+              return
+            }
+            const allowed = await this.controller.confirmOwner(wav)
+            if (this.stopped) return
+            if (!allowed) { this.resumeListening(); return }
+            this.controller.onWakeCommand(text, wav)
+          } else {
+            this.resumeListening()
+          }
+        } catch (error) {
+          if (this.stopped || this.abort.signal.aborted) return
+          this.controller.onWakeProblem(errorMessage(error))
+        }
+      }
+    }
+
+    class VoiceLoopController {
+      constructor(ctx) {
+        this.ctx = ctx
+        this.listeners = new Set()
+        this.state = {
+          phase: 'idle',
+          notice: null,
+          hotkey: '⌥Space',
+          helperReady: false,
+          helperMessage: null,
+          connected: false,
+          autoRead: true,
+          showStatusText: true,
+          completeNotifications: true,
+          maxSeconds: 60,
+          wakeWord: '',
+          wakeGroups: [],
+          wakeState: 'off',
+          ackText: '',
+          followUp: false,
+          voiceControl: true,
+          chatPending: false,
+          historyRevision: 0,
+          voiceprint: { enabled: true, enrolled: false, count: 0, threshold: 0.65, modelAvailable: true },
+        }
+        this.attachment = null
+        this.chatFollowUp = false
+        this.chatSpokenText = ''
+        this.eventSource = null
+        this.generation = 0
+        this.capture = null
+        this.flowAbort = null
+        this.readAbort = null
+        this.player = null
+        this.recordingTimer = null
+        this.waitTimer = null
+        this.disposed = false
+        this.lastHelperNotice = null
+        this.connectionGrace = null
+        this.notificationQueue = []
+        this.notificationPlaying = false
+        this.notificationTimer = null
+        this.windowFocus = () => { this.reportFocus() }
+        this.wake = null
+        this.wakeStarting = false
+        this.wakeBlocked = false
+        this.awakeTimer = null
+        this.ackAbort = null
+        this.ackPlayer = null
+        this.ackToken = 0
+        this.ackPlayback = null
+        this.enrollment = null
+        this.ackAudio = new Map()
+        this.ackFetch = new Map()
+        this.replyVoice = null
+        this.routeTitle = ''
+        this.followUpLanguage = ''
+        this.ownerVerifiedAt = 0
+        this.listening = false
+        this.recentAckEcho = null
+      }
+
+      subscribe = (listener) => {
+        this.listeners.add(listener)
+        return () => { this.listeners.delete(listener) }
+      }
+
+      getSnapshot = () => this.state
+
+      isListening() {
+        if (this.state.voiceControl === false) return false
+        if (this.state.wakeState === 'watching' || this.state.wakeState === 'starting') return true
+        return this.state.phase === 'starting' || this.state.phase === 'recording'
+      }
+
+      sendListeningState(value = this.listening, attempt = 0) {
+        void this.postAction({ action: 'listening', listening: value }).catch(() => {
+          if (attempt >= 3 || this.disposed) return
+          setTimeout(() => {
+            if (this.listening === value) this.sendListeningState(value, attempt + 1)
+          }, 400)
+        })
+      }
+
+      setState(patch) {
+        const previousPhase = this.state.phase
+        this.state = { ...this.state, ...patch }
+        for (const listener of this.listeners) {
+          try { listener() } catch {}
+        }
+        const listening = this.isListening()
+        if (listening !== this.listening) {
+          this.listening = listening
+          this.sendListeningState(listening)
+        }
+        if (previousPhase !== this.state.phase) this.onPhaseChanged(previousPhase)
+        if (this.state.phase === 'idle' && this.notificationQueue.length > 0) void this.playNextNotification()
+      }
+
+      onPhaseChanged(previousPhase) {
+        const phase = this.state.phase
+        if (this.state.voiceControl === false) {
+          this.stopAwakeTimer()
+          this.stopWake()
+          return
+        }
+        if (this.wake !== null) {
+          this.wake.setBargeIn(phase === 'submitting' || phase === 'waiting' || phase === 'reading')
+        }
+        if (phase === 'idle') {
+          if (this.wake !== null) {
+            this.wake.setMode(this.state.followUp ? 'command' : 'wake')
+            this.wake.resumeListening()
+            if (this.state.followUp) this.startAwakeTimer()
+          } else {
+            this.maybeStartWake()
+          }
+        } else if (phase === 'awake') {
+          // The wake engine stays alive and switches to command mode.
+        } else if (phase === 'submitting' || phase === 'waiting' || phase === 'reading') {
+          // Keep a wake-word listener alive during the turn so "大肥鱼" can
+          // interrupt a pending or spoken reply. While a direct voice-chat
+          // reply is being spoken, listen in command mode as well: starting
+          // to talk should interrupt naturally, without another wake word.
+          this.stopAwakeTimer()
+          if (this.wake !== null) {
+            this.wake.setMode(phase === 'reading' && this.chatFollowUp === true ? 'command' : 'wake')
+            this.wake.resumeListening()
+          } else {
+            this.maybeStartWake()
+          }
+        } else {
+          this.stopAwakeTimer()
+          this.stopWake()
+        }
+      }
+
+      start() {
+        window.addEventListener('focus', this.windowFocus)
+        document.addEventListener('visibilitychange', this.onVisibility)
+      }
+
+      dispose() {
+        this.disposed = true
+        if (this.enrollment?.timer) clearTimeout(this.enrollment.timer)
+        this.enrollment = null
+        window.removeEventListener('focus', this.windowFocus)
+        document.removeEventListener('visibilitychange', this.onVisibility)
+        this.generation += 1
+        this.clearTimers()
+        this.flowAbort?.abort()
+        this.readAbort?.abort()
+        try { this.player?.close() } catch {}
+        this.player = null
+        if (this.capture) { void this.capture.dispose(); this.capture = null }
+        this.stopAwakeTimer()
+        this.stopWake()
+        this.stopAck()
+        this.closeEvents()
+        this.listeners.clear()
+      }
+
+      clearTimers() {
+        if (this.recordingTimer !== null) clearTimeout(this.recordingTimer)
+        if (this.waitTimer !== null) clearTimeout(this.waitTimer)
+        if (this.connectionGrace !== null) clearTimeout(this.connectionGrace)
+        if (this.awakeTimer !== null) clearTimeout(this.awakeTimer)
+        this.recordingTimer = null
+        this.waitTimer = null
+        this.connectionGrace = null
+        this.awakeTimer = null
+      }
+
+      stopAwakeTimer() {
+        if (this.awakeTimer !== null) clearTimeout(this.awakeTimer)
+        this.awakeTimer = null
+      }
+
+      stopWake() {
+        const engine = this.wake
+        this.wake = null
+        if (engine) {
+          try { engine.stop() } catch {}
+        }
+        if (this.state.wakeState !== 'off') this.setState({ wakeState: 'off' })
+      }
+
+      stopAck() {
+        this.ackToken += 1
+        if (this.ackAbort !== null) {
+          try { this.ackAbort.abort() } catch {}
+          this.ackAbort = null
+        }
+        if (this.ackPlayer !== null) {
+          try { this.ackPlayer.close() } catch {}
+          this.ackPlayer = null
+        }
+      }
+
+      startWakeAck(voice, transcript, targetLabel = '') {
+        const pending = this.playWakeAck(voice, transcript, targetLabel)
+        this.ackPlayback = pending
+        const clear = () => { if (this.ackPlayback === pending) this.ackPlayback = null }
+        pending.then(clear, clear)
+        return pending
+      }
+
+      async fetchWakeAck(voice, signal) {
+        const response = await fetch(ACTION_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ action: 'ack', voice }),
+          ...(signal === undefined ? {} : { signal }),
+        })
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok || !data.ok) {
+          throw new Error(typeof data.error === 'string' && data.error !== '' ? data.error : `HTTP ${response.status}`)
+        }
+        const sampleRate = Number(data.sampleRate)
+        if (typeof data.pcmBase64 !== 'string' || !(sampleRate > 0)) throw new Error('invalid wake acknowledgement audio')
+        return { pcmBase64: data.pcmBase64, sampleRate }
+      }
+
+      async fetchWakeReply(transcript, voice, signal, targetLabel = '') {
+        const response = await fetch(ACTION_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            action: 'wakeReply',
+            sessionId: this.attachment?.sessionId ?? null,
+            transcript,
+            voice,
+            ...(targetLabel === '' ? {} : { targetLabel }),
+          }),
+          ...(signal === undefined ? {} : { signal }),
+        })
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok || !data.ok) {
+          throw new Error(typeof data.error === 'string' && data.error !== '' ? data.error : `HTTP ${response.status}`)
+        }
+        const sampleRate = Number(data.sampleRate)
+        if (typeof data.text !== 'string' || data.text.trim() === ''
+            || typeof data.pcmBase64 !== 'string' || !(sampleRate > 0)) {
+          throw new Error('invalid smart wake reply')
+        }
+        return { text: data.text.trim(), pcmBase64: data.pcmBase64, sampleRate }
+      }
+
+      prefetchWakeAck() {
+        if (this.state.ackText === '') return
+        const voices = new Set()
+        for (const group of this.state.wakeGroups) voices.add(typeof group.voice === 'string' ? group.voice : '')
+        if (voices.size === 0) voices.add('')
+        for (const voice of voices) {
+          if (this.ackAudio.has(voice) || this.ackFetch.has(voice)) continue
+          const pending = this.fetchWakeAck(voice)
+            .then((audio) => { this.ackAudio.set(voice, audio) })
+            .catch(() => {})
+            .finally(() => { this.ackFetch.delete(voice) })
+          this.ackFetch.set(voice, pending)
+        }
+      }
+
+      startAwakeTimer(ms = 15000) {
+        this.stopAwakeTimer()
+        this.awakeTimer = setTimeout(() => {
+          this.awakeTimer = null
+          if (this.state.phase === 'awake') {
+            this.stopWake()
+            this.setState({ phase: 'idle', followUp: false })
+          } else if (this.state.phase === 'idle' && this.state.followUp) {
+            this.setState({ followUp: false })
+            this.wake?.setMode('wake')
+          }
+        }, ms)
+      }
+
+      async playWakeAck(voice, transcript, targetLabel = '') {
+        this.stopAck()
+        const token = this.ackToken
+        const abort = new AbortController()
+        this.ackAbort = abort
+        const key = typeof voice === 'string' ? voice : ''
+        const command = typeof transcript === 'string' ? transcript.trim() : ''
+        try {
+          let audio = null
+          let text = ''
+          try {
+            const smart = await this.fetchWakeReply(command, key, abort.signal, targetLabel)
+            if (token !== this.ackToken) return
+            audio = { pcmBase64: smart.pcmBase64, sampleRate: smart.sampleRate }
+            text = smart.text
+          } catch {
+            if (token !== this.ackToken) return
+          }
+          if (audio === null) {
+            audio = this.ackAudio.get(key) ?? null
+            if (audio === null) {
+              const fetched = await this.fetchWakeAck(key, abort.signal)
+              if (token !== this.ackToken) return
+              audio = fetched
+              this.ackAudio.set(key, fetched)
+            }
+            text = this.state.ackText || ''
+          }
+          if (token !== this.ackToken) return
+          const player = createPcmPlayer()
+          this.ackPlayer = player
+          await player.resume()
+          if (token !== this.ackToken) return
+          const pcm = bytesFromBase64(audio.pcmBase64)
+          const durationMs = pcm.byteLength / 2 / audio.sampleRate * 1000
+          player.enqueue(pcm, audio.sampleRate)
+          if (text !== '') {
+            this.recentAckEcho = {
+              norm: normalizeWakeText(text),
+              until: Date.now() + durationMs + 1500,
+            }
+          }
+          await waitPlaybackDrained(player, abort.signal)
+        } catch (error) {
+          if (token === this.ackToken && !abort.signal.aborted) {
+            this.setState({ notice: { key: 'notice.wakeAckFailed', detail: errorMessage(error) } })
+          }
+        } finally {
+          if (token === this.ackToken) {
+            try { this.ackPlayer?.close() } catch {}
+            this.ackPlayer = null
+            if (this.ackAbort === abort) this.ackAbort = null
+          }
+        }
+      }
+
+      wakeListeningPhase() {
+        const phase = this.state.phase
+        return phase === 'idle' || phase === 'submitting' || phase === 'waiting' || phase === 'reading'
+      }
+
+      maybeStartWake() {
+        if (this.disposed || !this.attachment) return
+        if (this.state.voiceControl === false) return
+        if (!this.wakeListeningPhase()) return
+        if (this.state.wakeWord === '' || this.wakeBlocked) return
+        if (this.wake !== null || this.wakeStarting) return
+        void this.startWake()
+      }
+
+      async startWake() {
+        if (this.state.voiceControl === false) return
+        if (this.wakeStarting) return
+        this.wakeStarting = true
+        let failed = false
+        try {
+          this.setState({ wakeState: 'starting' })
+          const speech = this.ctx.remote?.speech
+          if (!speech || typeof speech.catalog !== 'function' || typeof speech.transcribe !== 'function') {
+            throw new Error('speech service unavailable')
+          }
+          const catalog = await speech.catalog()
+          if (this.disposed || this.state.voiceControl === false || !this.wakeListeningPhase() || !this.attachment) return
+          if (!catalog?.ok) throw new Error(errorMessage(catalog?.error))
+          const snapshot = catalog.value
+          const local = snapshot.providers.find((provider) => provider.location === 'host-local')
+          if (!local) throw new Error('no local speech recognizer is installed')
+          const phase = local.preparation?.phase
+          if (!['ready', 'standby', 'waking', 'loading', 'checking'].includes(phase)) {
+            throw new Error(`the local speech recognizer is not ready (${phase})`)
+          }
+          const terms = buildWakeTerms(this.state.wakeGroups)
+          if (terms.length === 0) return
+          const engine = new WakeEngine(this, {
+            providerId: local.id,
+            language: this.state.followUp && this.followUpLanguage !== '' ? this.followUpLanguage : (snapshot.selection?.language ?? 'auto'),
+            terms,
+          })
+          if (this.state.followUp) engine.setMode('command')
+          await engine.start()
+          if (this.disposed || this.state.voiceControl === false || !this.wakeListeningPhase() || !this.attachment) {
+            engine.stop()
+            return
+          }
+          this.wake = engine
+          this.setState({ wakeState: 'watching' })
+          if (this.state.phase === 'idle') {
+            if (this.state.followUp) this.startAwakeTimer()
+          } else {
+            engine.setBargeIn(true)
+            engine.setMode('wake')
+            engine.resumeListening()
+          }
+          this.prefetchWakeAck()
+        } catch (error) {
+          failed = true
+          this.wakeBlocked = true
+          if (!this.disposed && (this.state.phase === 'idle' || this.state.phase === 'awake')) {
+            this.stopWake()
+            this.setState({
+              phase: 'idle',
+              wakeState: 'error',
+              notice: { key: 'notice.wakeUnavailable', detail: errorMessage(error) },
+            })
+          } else if (!this.disposed) {
+            this.stopWake()
+            this.setState({ wakeState: 'error', notice: { key: 'notice.wakeFailed', detail: errorMessage(error) } })
+          }
+        } finally {
+          this.wakeStarting = false
+          if (!failed && !this.wake && !this.wakeBlocked && this.wakeListeningPhase()
+              && this.attachment && this.state.wakeGroups.length > 0 && !this.disposed) {
+            this.maybeStartWake()
+          }
+        }
+      }
+
+      async confirmOwner(wav) {
+        if (this.state.voiceprint?.enabled === false) return true
+        try {
+          const result = await this.postAction({ action: 'speakerVerify', audioBase64: audioBase64(wav) })
+          if (!result?.ok) return true
+          const count = Number.isFinite(Number(result.count)) ? Number(result.count) : this.state.voiceprint.count
+          const threshold = Number.isFinite(Number(result.threshold)) ? Number(result.threshold) : this.state.voiceprint.threshold
+          const next = {
+            ...this.state.voiceprint,
+            enabled: result.enabled !== false,
+            enrolled: result.enrolled === true,
+            count,
+            threshold,
+          }
+          if (next.enrolled !== this.state.voiceprint.enrolled || next.count !== this.state.voiceprint.count
+              || next.threshold !== this.state.voiceprint.threshold) {
+            this.setState({ voiceprint: next })
+          }
+          const match = result.match !== false
+          if (match) this.ownerVerifiedAt = Date.now()
+          const activeTurn = this.state.phase === 'submitting' || this.state.phase === 'waiting' || this.state.phase === 'reading'
+          const recentOwner = this.ownerVerifiedAt > 0 && Date.now() - this.ownerVerifiedAt < 600000
+          // Once this owner has passed verification in the current turn, an
+          // interrupting wake phrase is checked without the strict score bar:
+          // TTS playback and short phrases lower the score to ~0.31-0.42.
+          const bargeGrace = !match && activeTurn && recentOwner
+          const accepted = match || bargeGrace
+          if (accepted && !match) this.ownerVerifiedAt = Date.now()
+          return accepted
+        } catch {
+          // The wake path must keep working if the local speaker model is
+          // temporarily unavailable; it simply falls back to wake-word only.
+          return true
+        }
+      }
+
+      voiceprintVoice() {
+        const group = this.state.wakeGroups.find((entry) => typeof entry.voice === 'string' && entry.voice !== '')
+        return group?.voice || ''
+      }
+
+      async speakPrompt(text, voice = '', transient = false) {
+        let player = null
+        let token = -1
+        try {
+          const data = await this.postAction({ action: 'speak', text, voice: voice || this.voiceprintVoice(), ...(transient ? { transient: true } : {}) })
+          if (!data?.ok || typeof data.pcmBase64 !== 'string' || !(Number(data.sampleRate) > 0)) return
+          this.stopAck()
+          token = this.ackToken
+          player = createPcmPlayer()
+          this.ackPlayer = player
+          await player.resume()
+          if (token !== this.ackToken) return
+          player.enqueue(bytesFromBase64(data.pcmBase64), Number(data.sampleRate))
+          await waitPlaybackDrained(player, new AbortController().signal)
+        } catch {}
+        finally {
+          if (player !== null && token === this.ackToken && this.ackPlayer === player) {
+            try { this.ackPlayer?.close() } catch {}
+            this.ackPlayer = null
+          }
+        }
+      }
+
+      async beginVoiceprintEnrollment() {
+        if (this.disposed) return
+        if (this.enrollment !== null) {
+          if (this.enrollment.timer) clearTimeout(this.enrollment.timer)
+          this.enrollment = null
+        }
+        this.stopAwakeTimer()
+        if (this.state.phase !== 'idle') this.cancelActive(null)
+        else if (this.state.followUp) this.setState({ followUp: false })
+        this.stopAck()
+        let reset = null
+        try { reset = await this.postAction({ action: 'speakerReset' }) } catch {}
+        if (!reset?.ok) {
+          this.setState({ notice: { key: 'notice.voiceprintResetFailed', detail: '无法清除旧声纹' } })
+          return
+        }
+        if (this.wake === null) {
+          this.wakeBlocked = false
+          if (!this.wakeStarting) await this.startWake()
+          for (let i = 0; i < 30 && this.wake === null && this.wakeStarting; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 100))
+          }
+        }
+        if (this.wake === null) {
+          this.setState({ notice: { key: 'notice.voiceprintResetFailed', detail: '唤醒词监听没有启动' } })
+          return
+        }
+        const session = { total: 3, collected: 0, timer: null }
+        this.enrollment = session
+        this.setState({ notice: { key: 'notice.enrolling', detail: '0' } })
+        session.timer = setTimeout(() => {
+          if (this.enrollment !== session) return
+          this.enrollment = null
+          this.setState({ notice: { key: 'notice.enrollingTimeout' } })
+          this.wake?.setMode('wake')
+          this.wake?.resumeListening()
+        }, 60000)
+        this.wake.setMode('command')
+        this.wake.pauseListening()
+        await this.speakPrompt('好，我们重新录入声纹。请自然地说三句话，比如：我是大肥鱼的主人。')
+        if (this.enrollment === session) this.wake?.resumeListening()
+      }
+
+      async captureVoiceprintSample(wav) {
+        const session = this.enrollment
+        if (session === null) return
+        try {
+          const result = await this.postAction({ action: 'speakerEnroll', audioBase64: audioBase64(wav) })
+          if (!result?.ok) throw new Error(result?.error || 'voiceprint enrollment failed')
+          session.collected += 1
+        } catch {
+          await this.speakPrompt('这句没有录清楚，请再自然地说一遍。')
+          return
+        }
+        if (session.collected >= session.total) {
+          if (session.timer) clearTimeout(session.timer)
+          this.enrollment = null
+          this.setState({ notice: null })
+          this.wake?.setMode('wake')
+          await this.speakPrompt('好了，重新录入完成。以后我只认你的声音。')
+          return
+        }
+        this.setState({ notice: { key: 'notice.enrolling', detail: String(session.collected) } })
+        await this.speakPrompt(`很好。还要录 ${session.total - session.collected} 段，请再说一句自然的话。`)
+      }
+
+      onWakePhrase(rest, term, option) {
+        if (this.state.voiceControl === false) return
+        if (this.state.phase === 'submitting' || this.state.phase === 'waiting' || this.state.phase === 'reading') {
+          // Barge-in: cancel the pending submission/watch and any answer audio,
+          // then handle this new wake phrase like a fresh wake.
+          this.cancelActive(null, false, this.attachment?.sessionId)
+        } else if (this.state.phase !== 'idle') {
+          return
+        }
+        this.replyVoice = typeof option?.voice === 'string' && option.voice !== '' ? option.voice : null
+        this.followUpLanguage = typeof option?.language === 'string' ? option.language : ''
+        this.wake?.setLanguage(option?.language || '')
+        this.recentAckEcho = null
+        const voice = option?.voice || ''
+        const command = typeof rest === 'string' ? rest.trim() : ''
+        if (normalizeWakeText(command).length >= 2) {
+          void this.routeWakeCommand(command, voice)
+          return
+        }
+        this.stopAwakeTimer()
+        this.setState({ phase: 'awake', notice: null, followUp: true })
+        this.wake?.setMode('command')
+        this.wake?.setLanguage(option?.language || '')
+        this.wake?.resumeListening()
+        this.startAwakeTimer()
+        void this.startWakeAck(voice, '')
+      }
+
+      async waitForAttachment(predicate, timeoutMs) {
+        const deadline = Date.now() + timeoutMs
+        while (Date.now() < deadline && !this.disposed) {
+          if (this.attachment && predicate(this.attachment.sessionId)) return true
+          await new Promise((resolve) => setTimeout(resolve, 80))
+        }
+        return false
+      }
+
+      async routeWakeCommand(command, voice) {
+        const attachment = this.attachment
+        if (!attachment || (this.state.phase !== 'idle' && this.state.phase !== 'awake')) return
+        this.chatFollowUp = false
+        const currentSessionId = attachment.sessionId
+        const routeFailure = () => {
+          this.setState({ phase: 'idle', followUp: false, notice: { key: 'notice.routeFailed' } })
+          if (this.wake) {
+            this.wake.setMode('wake')
+            this.wake.resumeListening()
+          } else {
+            this.maybeStartWake()
+          }
+        }
+        this.setState({ followUp: true })
+        let route = null
+        try {
+          route = await this.postAction({ action: 'routeCommand', text: command, currentSessionId })
+        } catch {}
+        if (this.disposed || (this.state.phase !== 'idle' && this.state.phase !== 'awake') || this.attachment?.sessionId !== currentSessionId) return
+        if (!route || route.ok !== true) {
+          routeFailure()
+          return
+        }
+        if (route.target === 'chat') {
+          // Ordinary conversation is answered by the voice assistant itself and
+          // shown in 对话记录; it does not open or write to any DSH session.
+          this.chatFollowUp = true
+          this.routeTitle = ''
+          void this.startVoiceChat(command, voice, route.searchQuery)
+          return
+        }
+        const routeTitle = typeof route.targetTitle === 'string' ? route.targetTitle : ''
+        const isCurrent = route.target === 'current' || route.sessionId === currentSessionId
+        if (isCurrent) {
+          this.routeTitle = routeTitle
+          void this.startWakeAck(voice, command, routeTitle)
+          this.beginWakeSubmission(command)
+          return
+        }
+        if (route.target !== 'session' && route.target !== 'new') {
+          routeFailure()
+          return
+        }
+        let targetId = route.target === 'session' && typeof route.sessionId === 'string' ? route.sessionId : null
+        if (route.target === 'session' && targetId === null) {
+          routeFailure()
+          return
+        }
+        // Say which conversation is being handled before the UI switches.
+        await this.startWakeAck(voice, command, route.target === 'new' ? '新会话' : routeTitle)
+        if (this.disposed || (this.state.phase !== 'idle' && this.state.phase !== 'awake') || this.attachment?.sessionId !== currentSessionId) return
+        try {
+          if (route.target === 'session') this.ctx.uiWorkspace.openSession(targetId)
+          else this.ctx.uiWorkspace.startSession()
+        } catch {
+          routeFailure()
+          return
+        }
+        const targetTitle = routeTitle || '目标会话'
+        const ok = await this.waitForAttachment(
+          (id) => route.target === 'session' ? id === targetId : id !== currentSessionId,
+          6000,
+        )
+        if (!ok || this.disposed || this.state.phase !== 'idle' || !this.attachment) {
+          routeFailure()
+          return
+        }
+        this.routeTitle = targetTitle
+        this.setState({ followUp: true })
+        this.beginWakeSubmission(command)
+      }
+
+      async startVoiceChat(command, voice, searchQuery = null) {
+        const text = typeof command === 'string' ? command.trim() : ''
+        if (text === '') return
+        const run = ++this.generation
+        this.chatSpokenText = ''
+        this.stopAwakeTimer()
+        this.stopAck()
+        this.setState({ phase: 'waiting', notice: null, followUp: true, chatPending: true })
+        let result = null
+        try {
+          result = await this.postAction({
+            action: 'voiceChat', text, sessionId: this.attachment?.sessionId ?? null,
+            searchQuery: typeof searchQuery === 'string' && searchQuery.trim() !== '' ? searchQuery.trim() : null,
+          })
+        } catch (error) {
+          if (run !== this.generation) return
+          this.chatFollowUp = false
+          this.setState({
+            phase: 'idle', followUp: false, chatPending: false,
+            notice: { key: 'notice.chatFailed', detail: errorMessage(error) },
+          })
+          return
+        }
+        if (run !== this.generation) return
+        if (!result?.ok || typeof result.text !== 'string' || result.text.trim() === '') {
+          this.chatFollowUp = false
+          this.setState({
+            phase: 'idle', followUp: false, chatPending: false,
+            notice: { key: 'notice.chatFailed', detail: errorMessage(result?.error) },
+          })
+          return
+        }
+        this.setState({ chatPending: false })
+        if (this.state.autoRead === false) {
+          this.setState({ phase: 'idle' })
+          return
+        }
+        this.chatSpokenText = result.text
+        this.setState({ phase: 'reading' })
+        await this.speakPrompt(result.text, voice || '', true)
+        if (run !== this.generation) return
+        this.chatSpokenText = ''
+        this.setState({ phase: 'idle' })
+      }
+
+      onWakeCommand(text) {
+        if (this.state.voiceControl === false) return
+        const command = typeof text === 'string' ? text.trim() : ''
+        if (command === '') {
+          this.wake?.resumeListening()
+          return
+        }
+        const echo = this.recentAckEcho
+        if (echo !== null && Date.now() <= echo.until) {
+          const normalized = normalizeWakeText(command)
+          if (normalized !== '' && (normalized === echo.norm || echo.norm.includes(normalized) || normalized.includes(echo.norm))) {
+            this.wake?.resumeListening()
+            return
+          }
+        }
+        if (this.state.phase === 'reading' && this.chatFollowUp === true) {
+          // Direct-chat reading: the wake engine is in command mode. Any real
+          // user speech interrupts the spoken reply; no wake word needed.
+          const normalize = (value) => normalizeWakeText(value)
+          const said = normalize(command)
+          const spoken = normalize(this.chatSpokenText || '')
+          if (spoken !== '' && said !== '') {
+            if (said.length >= 2 && spoken.includes(said)) {
+              this.wake?.resumeListening()
+              return
+            }
+            if (said.length >= 4) {
+              const total = said.length - 1
+              let hits = 0
+              for (let i = 0; i < total; i += 1) {
+                if (spoken.includes(said.slice(i, i + 2))) hits += 1
+              }
+              if (hits / total > 0.6) {
+                this.wake?.resumeListening()
+                return
+              }
+            }
+          }
+          const stripped = command.replace(/^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu, '').trim()
+          const stopWords = /^(?:停|停一下|停止|停下|别说了|不要说了|安静|闭嘴|等一下|等等|够了|可以了|stop|wait)$/i
+          let next = command
+          let wakeOnly = false
+          if (this.wake !== null) {
+            const found = matchWakePhrase(command, this.wake.terms, true)
+            if (found !== null) {
+              next = found.rest
+              wakeOnly = found.rest === ''
+            }
+          }
+          if (stopWords.test(stripped) || wakeOnly) {
+            this.cancelActive(null, false, this.attachment?.sessionId)
+            this.chatFollowUp = true
+            this.setState({ phase: 'idle', followUp: true })
+            this.startAwakeTimer()
+            if (this.wake !== null) {
+              this.wake.setMode('command')
+              this.wake.resumeListening()
+            }
+            return
+          }
+          if (normalizeWakeText(next).length < 2) {
+            this.wake?.resumeListening()
+            return
+          }
+          this.cancelActive(null, false, this.attachment?.sessionId)
+          this.routeTitle = ''
+          void this.routeWakeCommand(next, this.replyVoice || '')
+          return
+        }
+        const listeningForFollowUp = this.state.phase === 'idle' && this.state.followUp === true
+        if (this.state.phase !== 'awake' && !listeningForFollowUp) return
+        if (listeningForFollowUp && this.wake) {
+          // During a continuous follow-up window only a wake word at the start
+          // of the utterance starts a new wake turn. A wake word mentioned in
+          // the middle of a sentence (e.g. "你的名字就叫大肥鱼，你知道吗？")
+          // must stay part of the follow-up command, not truncate it.
+          const found = matchWakePhrase(command, this.wake.terms, true)
+          if (found !== null) {
+            this.onWakePhrase(found.rest, found.term, found.option)
+            return
+          }
+        }
+        if (normalizeWakeText(command).length < 2) {
+          this.wake?.resumeListening()
+          return
+        }
+        this.stopAwakeTimer()
+        this.stopAck()
+        if (this.state.phase === 'awake' || this.chatFollowUp) {
+          void this.routeWakeCommand(command, this.replyVoice || '')
+          return
+        }
+        void this.startWakeAck(this.replyVoice || '', command, this.routeTitle || '')
+        this.beginWakeSubmission(command)
+      }
+
+      onWakeProblem(message) {
+        this.stopAwakeTimer()
+        this.stopWake()
+        this.stopAck()
+        this.wakeBlocked = true
+        if (this.state.phase === 'idle' || this.state.phase === 'awake') {
+          this.setState({
+            phase: 'idle',
+            followUp: false,
+            wakeState: 'error',
+            notice: { key: 'notice.wakeFailed', detail: message },
+          })
+        }
+      }
+
+      beginWakeSubmission(text) {
+        if (!this.attachment) return
+        this.stopAwakeTimer()
+        this.clearTimers()
+        const run = ++this.generation
+        this.flowAbort = new AbortController()
+        void this.submitTranscript(text, this.attachment, run).catch((error) => {
+          if (run !== this.generation) return
+          this.setState({ phase: 'idle', notice: { key: 'notice.sttFailed', detail: errorMessage(error) } })
+        })
+      }
+
+      onVisibility = () => {
+        if (!this.attachment) return
+        if (document.visibilityState === 'visible') this.connectEvents()
+      }
+
+      reportFocus() {
+        if (!this.attachment) return
+        const sessionId = this.attachment.sessionId
+        void this.postAction({ action: 'focus', sessionId }).catch(() => {})
+      }
+
+      attach(sessionId, read) {
+        if (this.attachment?.sessionId === sessionId) {
+          this.attachment.read = read
+          return () => {}
+        }
+        if (this.attachment) this.detach(this.attachment.sessionId)
+        this.attachment = { sessionId, read }
+        this.connectEvents()
+        this.reportFocus()
+        this.maybeStartWake()
+        return () => { this.detach(sessionId) }
+      }
+
+      detach(sessionId) {
+        if (this.attachment?.sessionId !== sessionId) return
+        if (this.enrollment?.timer) clearTimeout(this.enrollment.timer)
+        this.enrollment = null
+        this.stopAwakeTimer()
+        this.stopWake()
+        this.attachment = null
+        this.cancelActive(null, true, sessionId)
+        this.closeEvents()
+      }
+
+      connectEvents() {
+        if (this.disposed || !this.attachment) return
+        const sessionId = this.attachment.sessionId
+        if (this.eventSource !== null && this.eventSourceSession === sessionId) return
+        this.closeEvents()
+        this.eventSourceSession = sessionId
+        let source
+        try {
+          source = new EventSource(`${EVENTS_PATH}?sessionId=${encodeURIComponent(sessionId)}`)
+        } catch (error) {
+          this.setState({ connected: false, notice: { key: 'notice.connection' } })
+          return
+        }
+        this.eventSource = source
+        source.onmessage = (event) => {
+          if (this.eventSource !== source) return
+          let message
+          try { message = JSON.parse(event.data) } catch { return }
+          this.onServerMessage(message)
+        }
+        source.onerror = () => {
+          if (this.eventSource !== source) return
+          this.setState({ connected: false })
+          if (this.connectionGrace === null && this.state.phase === 'idle') {
+            this.connectionGrace = setTimeout(() => {
+              this.connectionGrace = null
+              if (!this.disposed && !this.state.connected) {
+                this.setState({ notice: { key: 'notice.connection' } })
+              }
+            }, 4000)
+          }
+        }
+      }
+
+      closeEvents() {
+        if (this.connectionGrace !== null) clearTimeout(this.connectionGrace)
+        this.connectionGrace = null
+        if (this.eventSource !== null) {
+          try { this.eventSource.close() } catch {}
+        }
+        this.eventSource = null
+        this.eventSourceSession = undefined
+      }
+
+      onServerMessage(message) {
+        if (!message || typeof message !== 'object') return
+        if (message.type === 'hello') {
+          this.closeConnectionGrace()
+          const wakeGroups = (Array.isArray(message.wakeGroups) ? message.wakeGroups : [])
+            .filter((group) => group && typeof group.word === 'string' && group.word.trim() !== '')
+            .map((group) => ({
+              word: group.word.trim(),
+              aliases: Array.isArray(group.aliases)
+                ? group.aliases.filter((alias) => typeof alias === 'string' && alias.trim() !== '').map((alias) => alias.trim())
+                : [],
+              voice: typeof group.voice === 'string' ? group.voice.trim() : '',
+              language: typeof group.language === 'string' ? group.language.trim() : '',
+            }))
+          if (wakeGroups.length === 0 && typeof message.wakeWord === 'string' && message.wakeWord !== '') {
+            wakeGroups.push({
+              word: message.wakeWord,
+              aliases: Array.isArray(message.wakeAliases) ? message.wakeAliases.filter((alias) => typeof alias === 'string' && alias !== '') : [],
+              voice: '',
+              language: '',
+            })
+          }
+          const wakeWord = wakeGroups.map((group) => group.word).join('、')
+          const wakeChanged = JSON.stringify(wakeGroups) !== JSON.stringify(this.state.wakeGroups)
+          const ackText = typeof message.ackText === 'string' ? message.ackText : ''
+          const previousAckText = this.state.ackText
+          const nextVoiceControl = message.voiceControl !== false
+          this.setState({
+            connected: true,
+            hotkey: typeof message.hotkey === 'string' && message.hotkey !== '' ? message.hotkey : this.state.hotkey,
+            helperReady: message.helperReady === true,
+            helperMessage: typeof message.helperMessage === 'string' ? message.helperMessage : null,
+            autoRead: message.autoRead !== false,
+            showStatusText: message.showStatusText !== false,
+            completeNotifications: message.completeNotifications !== false,
+            maxSeconds: Number.isFinite(Number(message.maxSeconds)) ? Number(message.maxSeconds) : this.state.maxSeconds,
+            wakeWord,
+            wakeGroups,
+            ackText,
+            voiceprint: message.voiceprint && typeof message.voiceprint === 'object'
+              ? { ...this.state.voiceprint, ...message.voiceprint }
+              : this.state.voiceprint,
+          })
+          this.applyVoiceControlState(nextVoiceControl)
+          if (wakeChanged || ackText !== previousAckText) {
+            this.ackAudio = new Map()
+            this.ackFetch = new Map()
+          }
+          this.wakeBlocked = false
+          if (wakeChanged) this.stopWake()
+          if (this.state.phase === 'idle') {
+            this.maybeStartWake()
+            this.prefetchWakeAck()
+          }
+          this.sendListeningState(this.isListening())
+          if (message.hotkeyConfigured === false) {
+            this.showHelperNotice(message.helperMessage, true)
+          } else if (message.helperReady === false && typeof message.helperMessage === 'string' && message.helperMessage !== '') {
+            this.showHelperNotice(message.helperMessage, false)
+          }
+          return
+        }
+        if (message.type === 'helper') {
+          this.setState({
+            helperReady: message.ready === true,
+            helperMessage: typeof message.message === 'string' ? message.message : null,
+          })
+          if (message.ready !== true) this.showHelperNotice(message.message, false)
+          return
+        }
+        if (message.type === 'settings') {
+          if (message.voiceprint && typeof message.voiceprint === 'object') {
+            this.setState({ voiceprint: { ...this.state.voiceprint, ...message.voiceprint } })
+          }
+          if (typeof message.settings?.voiceControl === 'boolean') {
+            this.applyVoiceControlState(message.settings.voiceControl)
+          }
+          if (typeof message.settings?.completeNotifications === 'boolean') {
+            this.setState({ completeNotifications: message.settings.completeNotifications })
+          }
+          return
+        }
+        if (message.type === 'hotkey') {
+          if (this.state.voiceControl === false) {
+            this.notice('voiceControlOff')
+            return
+          }
+          if (message.action === 'voiceprint') {
+            void this.beginVoiceprintEnrollment()
+            return
+          }
+          const attached = this.attachment?.sessionId
+          if (!attached) return
+          if (message.sessionId && message.sessionId !== attached) return
+          this.toggle()
+          return
+        }
+        if (message.type === 'reply') {
+          const attached = this.attachment?.sessionId
+          if (!attached || message.sessionId !== attached) return
+          if (this.state.phase !== 'waiting') return
+          this.onReply(message)
+          return
+        }
+        if (message.type === 'completionNotice') {
+          if (this.state.voiceControl === false) return
+          this.queueCompletionNotice(message)
+          return
+        }
+        if (message.type === 'voiceHistory') {
+          this.setState({ historyRevision: (this.state.historyRevision ?? 0) + 1 })
+        }
+      }
+
+      closeConnectionGrace() {
+        if (this.connectionGrace !== null) clearTimeout(this.connectionGrace)
+        this.connectionGrace = null
+      }
+
+      showHelperNotice(message, configError) {
+        const text = message || 'unknown error'
+        if (this.lastHelperNotice === text) return
+        this.lastHelperNotice = text
+        if (this.state.phase === 'idle') {
+          this.setState({ notice: { key: configError ? 'notice.hotkeyConfig' : 'notice.hotkeyFailed', detail: text } })
+        }
+      }
+
+      async postAction(payload) {
+        const response = await fetch(ACTION_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify(payload),
+        })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return await response.json().catch(() => ({}))
+      }
+
+      notice(code, detail) {
+        this.setState({ notice: { key: `notice.${code}`, detail } })
+      }
+
+      dismissNotice() {
+        this.setState({ notice: null })
+        if (this.wakeBlocked && this.state.phase === 'idle') {
+          this.wakeBlocked = false
+          this.maybeStartWake()
+        }
+      }
+
+      applyVoiceControlState(enabled) {
+        const next = enabled === true
+        if (this.state.voiceControl === next) return
+        this.setState({ voiceControl: next, notice: null })
+        if (!next) {
+          this.stopAwakeTimer()
+          this.stopAck()
+          if (this.enrollment !== null) {
+            if (this.enrollment.timer) clearTimeout(this.enrollment.timer)
+            this.enrollment = null
+          }
+          if (this.state.phase !== 'idle') this.cancelActive(null)
+          this.stopWake()
+          this.notificationQueue.length = 0
+          this.setState({ followUp: false })
+        } else {
+          this.maybeStartWake()
+        }
+      }
+
+      toggle() {
+        if (this.state.voiceControl === false) {
+          this.notice('voiceControlOff')
+          return
+        }
+        if (this.state.phase === 'idle') {
+          void this.startRecording()
+          return
+        }
+        if (this.state.phase === 'recording') {
+          void this.stopAndSend()
+          return
+        }
+        if (this.state.phase === 'awake') {
+          this.stopAwakeTimer()
+          this.stopWake()
+          this.setState({ phase: 'idle', notice: null })
+          return
+        }
+        this.cancelActive(null)
+      }
+
+      clearRecordingTimer() {
+        if (this.recordingTimer !== null) clearTimeout(this.recordingTimer)
+        this.recordingTimer = null
+      }
+
+      clearWaitTimer() {
+        if (this.waitTimer !== null) clearTimeout(this.waitTimer)
+        this.waitTimer = null
+      }
+
+      async startRecording() {
+        if (this.disposed || this.state.voiceControl === false || this.state.phase !== 'idle') return
+        this.replyVoice = null
+        this.chatFollowUp = false
+        this.stopAck()
+        if (this.state.followUp) this.setState({ followUp: false })
+        const attachment = this.attachment
+        if (!attachment) { this.notice('noSession'); return }
+        let view
+        try { view = attachment.read() } catch { view = undefined }
+        if (!view) { this.notice('noSession'); return }
+        if (view.locked === true) { this.notice('locked'); return }
+        if (typeof view.draft === 'string' && view.draft.trim() !== '') {
+          this.notice('draftNotEmpty')
+          return
+        }
+
+        const run = ++this.generation
+        this.clearTimers()
+        this.setState({ phase: 'starting', notice: null })
+        const abort = new AbortController()
+        this.flowAbort = abort
+        const capture = new VoiceCapture((code) => {
+          if (this.attachment?.sessionId !== attachment.sessionId) return
+          if (this.state.phase !== 'starting' && this.state.phase !== 'recording') return
+          this.cancelActive(null, true)
+          this.setState({ phase: 'idle', notice: captureNotice(code) })
+        })
+        this.capture = capture
+        try {
+          await capture.start()
+          if (run !== this.generation || this.disposed) {
+            void capture.dispose()
+            return
+          }
+          if (this.state.phase !== 'starting') return
+          this.setState({ phase: 'recording' })
+          this.clearRecordingTimer()
+          this.recordingTimer = setTimeout(() => {
+            this.recordingTimer = null
+            if (run === this.generation && this.state.phase === 'recording') void this.stopAndSend()
+          }, Math.max(3, this.state.maxSeconds) * 1000)
+        } catch (error) {
+          if (run !== this.generation) return
+          this.capture = null
+          const code = error?.voiceLoopCode ?? classifyCaptureError(error)
+          if (code === 'cancelled') return
+          this.setState({ phase: 'idle', notice: captureNotice(code, error) })
+        }
+      }
+
+      async stopAndSend() {
+        if (this.state.phase !== 'recording') return
+        const run = this.generation
+        const attachment = this.attachment
+        const capture = this.capture
+        this.capture = null
+        this.clearRecordingTimer()
+        this.setState({ phase: 'transcribing' })
+        let wav
+        try {
+          wav = await capture.stop(Math.max(3, this.state.maxSeconds))
+        } catch (error) {
+          if (run !== this.generation) return
+          const code = error?.voiceLoopCode ?? classifyCaptureError(error)
+          if (code === 'cancelled') return
+          this.setState({ phase: 'idle', notice: captureNotice(code, error) })
+          return
+        }
+        if (run !== this.generation || !attachment) return
+        const speech = this.ctx.remote?.speech
+        if (!speech || typeof speech.transcribe !== 'function') {
+          this.setState({ phase: 'idle', notice: { key: 'notice.sttUnavailable' } })
+          return
+        }
+        try {
+          const result = await speech.transcribe(
+            { audioBase64: audioBase64(wav) },
+            this.flowAbort?.signal,
+          )
+          if (run !== this.generation) return
+          if (!result?.ok) {
+            this.setState({ phase: 'idle', notice: { key: 'notice.sttFailed', detail: errorMessage(result?.error) } })
+            return
+          }
+          const text = typeof result.value?.text === 'string' ? result.value.text.trim() : ''
+          if (text === '') {
+            this.setState({ phase: 'idle', notice: { key: 'notice.emptyTranscript' } })
+            return
+          }
+          await this.submitTranscript(text, attachment, run)
+        } catch (error) {
+          if (run !== this.generation) return
+          this.setState({ phase: 'idle', notice: { key: 'notice.sttFailed', detail: errorMessage(error) } })
+        }
+      }
+
+      async submitTranscript(text, attachment, run) {
+        this.setState({ phase: 'submitting', notice: null })
+        const viewBefore = (() => { try { return attachment.read() } catch { return undefined } })()
+        if (!viewBefore) { this.setState({ phase: 'idle', notice: { key: 'notice.noSession' } }); return }
+        if (viewBefore.locked === true) { this.setState({ phase: 'idle', notice: { key: 'notice.locked' } }); return }
+        if (typeof viewBefore.draft === 'string' && viewBefore.draft.trim() !== '') {
+          this.setState({ phase: 'idle', notice: { key: 'notice.draftNotEmpty' } })
+          return
+        }
+
+        let watched = false
+        try {
+          await this.postAction({ action: 'watch', sessionId: attachment.sessionId })
+          watched = true
+        } catch (error) {
+          if (run !== this.generation) return
+          try { viewBefore.inputActions.setDraft(text) } catch {}
+          this.setState({ phase: 'idle', notice: { key: 'notice.hostUnavailable' } })
+          return
+        }
+        if (run !== this.generation) return
+        this.setState({ phase: 'waiting', notice: null })
+        this.clearWaitTimer()
+        this.waitTimer = setTimeout(() => {
+          this.waitTimer = null
+          if (run === this.generation && this.state.phase === 'waiting') {
+            void this.postAction({ action: 'cancelWatch', sessionId: attachment.sessionId }).catch(() => {})
+            this.generation += 1
+            this.setState({ phase: 'idle', followUp: false, notice: { key: 'notice.waitTimeout' } })
+          }
+        }, 5 * 60 * 1000)
+
+        try {
+          const current = attachment.read()
+          if (!current || current.locked === true || typeof current.draft !== 'string' || current.draft.trim() !== '') {
+            // The composer changed while the watch was being installed. Do not overwrite someone's draft.
+            this.clearWaitTimer()
+            void this.postAction({ action: 'cancelWatch', sessionId: attachment.sessionId }).catch(() => {})
+            this.setState({
+              phase: 'idle',
+              notice: { key: current?.locked === true ? 'notice.locked' : 'notice.draftNotEmpty' },
+            })
+            return
+          }
+          current.inputActions.setDraft(text)
+          current.inputActions.submit()
+        } catch (error) {
+          this.clearWaitTimer()
+          this.generation += 1
+          if (watched) void this.postAction({ action: 'cancelWatch', sessionId: attachment.sessionId }).catch(() => {})
+          try { attachment.read()?.inputActions.setDraft(text) } catch {}
+          this.setState({ phase: 'idle', notice: { key: 'notice.hostUnavailable' } })
+        }
+      }
+
+      onReply(message) {
+        this.clearWaitTimer()
+        const attachment = this.attachment
+        if (!attachment) return
+        if (!message.messageId) {
+          this.setState({
+            phase: 'idle',
+            notice: { key: 'notice.replyFailed', detail: message.reason ?? 'unknown' },
+          })
+          return
+        }
+        if (this.state.autoRead === false) {
+          this.setState({ phase: 'idle', notice: null })
+          return
+        }
+        void this.readReply(attachment.sessionId, message.messageId)
+      }
+
+      queueCompletionNotice(message) {
+        if (this.state.voiceControl === false) return
+        const sampleRate = Number(message.sampleRate)
+        if (typeof message.pcmBase64 !== 'string' || !(sampleRate > 0)) return
+        this.notificationQueue.push({ pcmBase64: message.pcmBase64, sampleRate })
+        this.playNextNotification()
+      }
+
+      async playNextNotification() {
+        if (this.state.voiceControl === false) return
+        if (this.notificationPlaying || this.notificationQueue.length === 0) return
+        if (this.notificationTimer !== null) return
+        if (this.state.phase !== 'idle' || this.player !== null || this.ackPlayer !== null) {
+          this.notificationTimer = setTimeout(() => {
+            this.notificationTimer = null
+            void this.playNextNotification()
+          }, 350)
+          return
+        }
+        const item = this.notificationQueue.shift()
+        this.notificationPlaying = true
+        let player = null
+        try {
+          player = createPcmPlayer()
+          await player.resume()
+          player.enqueue(bytesFromBase64(item.pcmBase64), item.sampleRate)
+          await waitPlaybackDrained(player, new AbortController().signal)
+        } catch (error) {
+          // A notification is best-effort; never disturb the voice loop itself.
+        } finally {
+          try { player?.close() } catch {}
+          this.notificationPlaying = false
+          if (this.notificationQueue.length > 0) void this.playNextNotification()
+        }
+      }
+
+      async readReply(sessionId, messageId) {
+        const run = this.generation
+        const readAloud = this.ctx.remote?.readAloud
+        if (!readAloud || typeof readAloud.plan !== 'function' || typeof readAloud.synthesize !== 'function') {
+          this.setState({ phase: 'idle', notice: { key: 'notice.ttsUnavailable' } })
+          return
+        }
+        this.setState({ phase: 'reading', notice: null })
+        const abort = new AbortController()
+        this.readAbort = abort
+        let player = null
+        try {
+          const pendingAck = this.ackPlayback
+          if (pendingAck) {
+            try { await pendingAck } catch {}
+            if (run !== this.generation || abort.signal.aborted) return
+          }
+          const target = { sessionId, messageId }
+          const planned = await readAloud.plan(target, abort.signal)
+          if (run !== this.generation || abort.signal.aborted) return
+          if (!planned?.ok) {
+            this.setState({ phase: 'idle', notice: { key: 'notice.ttsFailed', detail: errorMessage(planned?.error) } })
+            return
+          }
+          const plan = planned.value
+          if (!plan || !Array.isArray(plan.segments) || plan.segments.length === 0) {
+            this.setState({ phase: 'idle', notice: { key: 'notice.noReadableText' } })
+            return
+          }
+          const replyVoice = this.replyVoice || plan.voice
+          player = createPcmPlayer()
+          this.player = player
+          await player.resume()
+          for (const segment of plan.segments) {
+            await waitBufferedBelow(player, plan.dispatchBelowMs, abort.signal)
+            if (run !== this.generation || abort.signal.aborted) return
+            const frames = readAloud.synthesize({
+              ...target,
+              seq: plan.seq,
+              voice: replyVoice,
+              start: segment.start,
+              end: segment.end,
+            }, abort.signal)
+            for await (const frame of frames) {
+              if (run !== this.generation || abort.signal.aborted) return
+              if (frame && typeof frame.pcm === 'string') player.enqueue(bytesFromBase64(frame.pcm), plan.sampleRate)
+            }
+          }
+          await waitPlaybackDrained(player, abort.signal)
+          if (run !== this.generation || abort.signal.aborted) return
+          this.setState({ phase: 'idle' })
+        } catch (error) {
+          if (run !== this.generation || abort.signal.aborted) return
+          this.setState({ phase: 'idle', notice: { key: 'notice.ttsFailed', detail: errorMessage(error) } })
+        } finally {
+          try { player?.close() } catch {}
+          if (this.player === player) this.player = null
+          if (this.readAbort === abort) this.readAbort = null
+        }
+      }
+
+      cancelActive(notice, fromDetach, watchSessionId = this.attachment?.sessionId) {
+        this.generation += 1
+        this.chatFollowUp = false
+        this.chatSpokenText = ''
+        this.clearTimers()
+        this.flowAbort?.abort()
+        this.flowAbort = null
+        this.readAbort?.abort()
+        this.readAbort = null
+        if (this.capture) { void this.capture.dispose(); this.capture = null }
+        try { this.player?.close() } catch {}
+        this.player = null
+        this.stopAck()
+        if (watchSessionId) void this.postAction({ action: 'cancelWatch', sessionId: watchSessionId }).catch(() => {})
+        if (fromDetach) this.setState({ phase: 'idle', followUp: false, chatPending: false, notice: null })
+        else this.setState({ phase: 'idle', followUp: false, chatPending: false, notice: notice ?? null })
+      }
+    }
+
+    function captureNotice(code, error) {
+      if (code === 'permission') return { key: 'notice.microphonePermission' }
+      if (code === 'noDevice') return { key: 'notice.noDevice' }
+      if (code === 'tooShort') return { key: 'notice.tooShort' }
+      if (code === 'emptyTranscript') return { key: 'notice.emptyTranscript' }
+      if (code === 'unavailable') return { key: 'notice.microphoneUnavailable', detail: errorMessage(error) }
+      if (code === 'interrupted') return { key: 'notice.microphoneUnavailable', detail: 'the microphone was disconnected' }
+      return { key: 'notice.microphoneUnavailable', detail: errorMessage(error) }
+    }
+
+    function MicGlyph() {
+      return h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', 'aria-hidden': 'true' },
+        h('rect', { x: 9, y: 3, width: 6, height: 11, rx: 3, fill: 'currentColor' }),
+        h('path', { d: 'M5.5 11.5v1a6.5 6.5 0 0 0 13 0v-1', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' }),
+        h('path', { d: 'M12 19v3M8.5 22h7', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' }),
+      )
+    }
+
+    function StopGlyph() {
+      return h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', 'aria-hidden': 'true' },
+        h('rect', { x: 7, y: 7, width: 10, height: 10, rx: 2, fill: 'currentColor' }),
+      )
+    }
+
+    function BusyGlyph() {
+      return h('span', { className: 'dsh-vl-spinner', 'aria-hidden': 'true' })
+    }
+
+    function iconFor(phase) {
+      if (phase === 'recording' || phase === 'reading') return h(StopGlyph)
+      if (phase === 'idle' || phase === 'awake') return h(MicGlyph)
+      return h(BusyGlyph)
+    }
+
+    return {
+      inject: ['slots', 'locale', 'remote', 'remote.speech', 'remote.readAloud', 'uiWorkspace'],
+      apply(ctx) {
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }))
+        const controller = new VoiceLoopController(ctx)
+        ctx.effect(() => {
+          controller.start()
+          return () => controller.dispose()
+        })
+
+        function VoiceLoopButton(props) {
+          const { sessionId, inputActions, locked, useInput, t } = props
+          const state = React.useSyncExternalStore(controller.subscribe, controller.getSnapshot)
+          const draft = useInput ? useInput((input) => input.draft) : ''
+          const live = React.useRef(null)
+          live.current = { inputActions, locked, draft }
+
+          React.useEffect(() => {
+            const detach = controller.attach(sessionId, () => live.current)
+            return detach
+          }, [sessionId])
+
+          const isBusy = state.phase !== 'idle'
+          const label = t(`label.${state.phase}`)
+          const title = t('title', { hotkey: state.hotkey })
+          return h(React.Fragment, null,
+            h('style', { key: 'style' }, CSS),
+            h('button', {
+              key: 'button',
+              type: 'button',
+              className: 'dsh-vl-trigger',
+              'data-phase': state.phase,
+              disabled: !state.connected,
+              'aria-label': `${t('label')} — ${label}`,
+              title,
+              onClick: () => controller.toggle(),
+            }, iconFor(state.phase), h('span', { className: 'dsh-vl-label' }, label)),
+          )
+        }
+
+        function noticeText(state, t) {
+          const notice = state.notice
+          if (!notice) return ''
+          if (typeof notice.key !== 'string') return ''
+          const values = { message: notice.detail ?? '', detail: notice.detail ?? '', reason: notice.detail ?? '', hotkey: state.hotkey }
+          return t(notice.key, values)
+        }
+
+        function VoiceLoopStatusIcon() {
+          return h('span', { className: 'dsh-vl-dock-icon', 'aria-hidden': 'true' },
+            h('svg', { viewBox: '0 0 36 36', fill: 'none' },
+              h('defs', null,
+                h('linearGradient', {
+                  id: 'dsh-vl-dock-icon-gradient', x1: 10.8, y1: 8.5, x2: 27.5, y2: 27.5,
+                  gradientUnits: 'userSpaceOnUse',
+                },
+                  h('stop', { className: 'dsh-vl-dock-icon-stop-a', stopColor: '#67C7FE' }),
+                  h('stop', { className: 'dsh-vl-dock-icon-stop-b', offset: '1', stopColor: '#3F77D8' }),
+                ),
+              ),
+              h('rect', { x: 14.2, y: 5.7, width: 7.6, height: 12.2, rx: 3.8, fill: 'url(#dsh-vl-dock-icon-gradient)' }),
+              h('path', {
+                d: 'M10.4 15.7v1.2a7.6 7.6 0 0 0 15.2 0v-1.2', stroke: 'url(#dsh-vl-dock-icon-gradient)',
+                strokeWidth: 2.4, strokeLinecap: 'round',
+              }),
+              h('path', {
+                d: 'M18 24.5v4.1M13.9 28.6h8.2', stroke: 'url(#dsh-vl-dock-icon-gradient)',
+                strokeWidth: 2.4, strokeLinecap: 'round',
+              }),
+              h('path', {
+                className: 'dsh-vl-dock-icon-wave', d: 'M27.1 9.5a6.7 6.7 0 0 1 0 9.5',
+                stroke: '#67C7FE', strokeWidth: 2, strokeLinecap: 'round',
+              }),
+            ),
+          )
+        }
+
+        function VoiceLoopDock(props) {
+          const { t } = props
+          const DocumentPortal = typeof props.useDocumentPortal === 'function' ? props.useDocumentPortal() : null
+          const state = React.useSyncExternalStore(controller.subscribe, controller.getSnapshot)
+          const [menuOpen, setMenuOpen] = React.useState(false)
+          const [menuBusy, setMenuBusy] = React.useState(false)
+          const [menuError, setMenuError] = React.useState('')
+          const [menuPosition, setMenuPosition] = React.useState(null)
+          const [settingsOpen, setSettingsOpen] = React.useState(false)
+          const [historyOpen, setHistoryOpen] = React.useState(false)
+          const [historyLoading, setHistoryLoading] = React.useState(false)
+          const [historyError, setHistoryError] = React.useState('')
+          const [historyData, setHistoryData] = React.useState(null)
+          const [historyLoadingMore, setHistoryLoadingMore] = React.useState(false)
+          const [historyMoreError, setHistoryMoreError] = React.useState('')
+          const dockRef = React.useRef(null)
+          const menuRef = React.useRef(null)
+          const historyListRef = React.useRef(null)
+          const historyScrollToBottomRef = React.useRef(false)
+
+          React.useEffect(() => {
+            if (!menuOpen) return
+            const closeOnOutside = (event) => {
+              if (dockRef.current?.contains(event.target) || menuRef.current?.contains(event.target)) return
+              setMenuOpen(false)
+            }
+            const closeOnEscape = (event) => {
+              if (event.key === 'Escape') setMenuOpen(false)
+            }
+            const closeOnViewportChange = () => setMenuOpen(false)
+            document.addEventListener('mousedown', closeOnOutside)
+            document.addEventListener('keydown', closeOnEscape)
+            window.addEventListener('resize', closeOnViewportChange)
+            window.addEventListener('scroll', closeOnViewportChange, true)
+            return () => {
+              document.removeEventListener('mousedown', closeOnOutside)
+              document.removeEventListener('keydown', closeOnEscape)
+              window.removeEventListener('resize', closeOnViewportChange)
+              window.removeEventListener('scroll', closeOnViewportChange, true)
+            }
+          }, [menuOpen])
+
+          React.useEffect(() => {
+            if (!settingsOpen && !historyOpen) return
+            const closeOnEscape = (event) => {
+              if (event.key !== 'Escape') return
+              setSettingsOpen(false)
+              setHistoryOpen(false)
+            }
+            document.addEventListener('keydown', closeOnEscape)
+            return () => document.removeEventListener('keydown', closeOnEscape)
+          }, [settingsOpen, historyOpen])
+
+          React.useEffect(() => {
+            if (!historyOpen || !historyData?.messages?.length) return
+            if (!historyScrollToBottomRef.current) return
+            historyScrollToBottomRef.current = false
+            const list = historyListRef.current
+            if (list) list.scrollTop = list.scrollHeight
+          }, [historyOpen, historyData])
+
+          const historyRefreshStateRef = React.useRef({ open: false, loaded: 0, busy: false })
+          historyRefreshStateRef.current = {
+            open: historyOpen,
+            loaded: historyData?.messages?.length ?? 0,
+            busy: historyLoading || historyLoadingMore,
+          }
+          const historyRefreshSeqRef = React.useRef(0)
+          React.useEffect(() => {
+            if (!state.historyRevision) return
+            const current = historyRefreshStateRef.current
+            if (!current.open || current.busy) return
+            const run = ++historyRefreshSeqRef.current
+            const list = historyListRef.current
+            const nearBottom = list ? list.scrollHeight - list.scrollTop - list.clientHeight < 120 : true
+            const previousTop = list ? list.scrollTop : 0
+            void controller.postAction({ action: 'getVoiceHistory', offset: 0, limit: 80 }).then((result) => {
+              if (run !== historyRefreshSeqRef.current) return
+              if (!historyRefreshStateRef.current.open) return
+              if (!result?.ok || !Array.isArray(result.messages)) return
+              setHistoryData((prev) => {
+                if (!prev) return result
+                const keyOf = (m) => `${m.sessionId ?? ''}:${m.role}:${m.messageId ?? `seq:${m.seq ?? m.time}`}`
+                const known = new Set(prev.messages.map(keyOf))
+                const fresh = result.messages.filter((m) => !known.has(keyOf(m)))
+                const messages = fresh.length > 0
+                  ? [...prev.messages, ...fresh].sort((a, b) => (a.time ?? 0) - (b.time ?? 0))
+                  : prev.messages
+                return {
+                  ...prev, ...result, messages,
+                  total: Math.max(Number(result.total ?? 0), messages.length),
+                  loaded: messages.length, nextOffset: messages.length,
+                  hasMore: messages.length < Math.max(Number(result.total ?? 0), messages.length),
+                }
+              })
+              window.setTimeout(() => {
+                const el = historyListRef.current
+                if (!el) return
+                if (nearBottom) el.scrollTop = el.scrollHeight
+                else el.scrollTop = previousTop
+              }, 60)
+            }).catch(() => {})
+          }, [state.historyRevision])
+
+          let text = ''
+          let kind = 'working'
+          let dismissible = false
+          if (state.notice) {
+            text = noticeText(state, t)
+            kind = 'error'
+            dismissible = true
+          } else if (state.phase === 'awake') {
+            text = t('dock.awake', { hotkey: state.hotkey })
+          } else if (state.phase !== 'idle') {
+            text = t(`dock.${state.phase}`, { hotkey: state.hotkey })
+          } else if (state.followUp && (state.wakeState === 'watching' || state.wakeState === 'starting')) {
+            text = t('dock.followUp')
+            kind = 'wake'
+          } else if (state.wakeState === 'watching' && state.wakeWord) {
+            text = t('dock.wakeWatching', { word: state.wakeWord, hotkey: state.hotkey })
+            kind = 'wake'
+          } else if (state.wakeState === 'starting') {
+            text = t('dock.wakeStarting')
+            kind = 'wake'
+          } else if (state.voiceControl === false) {
+            text = '语音控制已关闭'
+          }
+          if (!text) return null
+
+          const toggleSetting = async (key) => {
+            const next = !(state[key] === true)
+            setMenuBusy(true)
+            setMenuError('')
+            try {
+              const result = await controller.postAction({ action: 'updatePluginConfig', config: { [key]: next } })
+              if (!result?.ok) throw new Error(result?.error ?? '保存失败')
+              if (key === 'voiceControl') controller.applyVoiceControlState(next)
+              else controller.setState({ [key]: next })
+              setMenuOpen(false)
+            } catch (error) {
+              setMenuError(errorMessage(error))
+            } finally {
+              setMenuBusy(false)
+            }
+          }
+
+          const openAssistantSettings = () => {
+            setMenuOpen(false)
+            setSettingsOpen(true)
+          }
+
+          const loadSessionHistory = async () => {
+            setHistoryLoading(true)
+            setHistoryError('')
+            setHistoryMoreError('')
+            try {
+              const result = await controller.postAction({ action: 'getVoiceHistory', offset: 0, limit: 80 })
+              if (!result?.ok) throw new Error(result?.error ?? '读取对话记录失败')
+              historyScrollToBottomRef.current = true
+              setHistoryData(result)
+            } catch (error) {
+              setHistoryData(null)
+              setHistoryError(errorMessage(error))
+            } finally {
+              setHistoryLoading(false)
+            }
+          }
+
+          const loadMoreHistory = async () => {
+            const current = historyData
+            if (!current || historyLoadingMore || current.hasMore !== true) return
+            setHistoryLoadingMore(true)
+            setHistoryMoreError('')
+            const list = historyListRef.current
+            const previousHeight = list ? list.scrollHeight : 0
+            try {
+              const result = await controller.postAction({
+                action: 'getVoiceHistory', offset: current.messages.length, limit: 80,
+              })
+              if (!result?.ok) throw new Error(result?.error ?? '读取更早的对话失败')
+              if (!Array.isArray(result.messages)) throw new Error('读取更早的对话失败')
+              setHistoryData((prev) => {
+                if (!prev) return result
+                const messages = [...result.messages, ...prev.messages]
+                return { ...prev, ...result, messages, loaded: messages.length, nextOffset: messages.length }
+              })
+              window.setTimeout(() => {
+                const el = historyListRef.current
+                if (el) el.scrollTop += el.scrollHeight - previousHeight
+              }, 60)
+            } catch (error) {
+              setHistoryMoreError(errorMessage(error))
+            } finally {
+              setHistoryLoadingMore(false)
+            }
+          }
+
+          const openHistory = () => {
+            setMenuOpen(false)
+            setHistoryData(null)
+            setHistoryError('')
+            setHistoryMoreError('')
+            setHistoryLoadingMore(false)
+            setHistoryLoading(true)
+            setHistoryOpen(true)
+            void loadSessionHistory()
+          }
+
+          const jumpToHistoryMessage = (message) => {
+            const targetSessionId = typeof message.sessionId === 'string' && message.sessionId !== ''
+              ? message.sessionId
+              : controller.attachment?.sessionId
+            const currentSessionId = controller.attachment?.sessionId
+            setHistoryOpen(false)
+            if (!targetSessionId) return
+            const sameSession = targetSessionId === currentSessionId
+            if (!sameSession) {
+              try { ctx.uiWorkspace.openSession(targetSessionId) } catch { return }
+            }
+            const turn = Number(message.turn)
+            const maxTurn = Number(message.sessionMaxTurn ?? historyData?.maxTurn)
+            let remaining = sameSession ? 16 : 50
+            let nudges = 0
+            const locate = () => {
+              let row = null
+              if (Number.isFinite(turn)) {
+                row = document.querySelector(`[data-chat-turn="${turn}"]`)
+              }
+              if (row === null && typeof message.messageId === 'string' && message.messageId !== '') {
+                for (const element of document.querySelectorAll('[data-chat-anchor-key],[data-chat-flow-key]')) {
+                  const keys = `${element.getAttribute('data-chat-anchor-key') ?? ''} ${element.getAttribute('data-chat-flow-key') ?? ''}`
+                  if (keys.includes(message.messageId)) { row = element; break }
+                }
+              }
+              if (row instanceof HTMLElement) {
+                let focus = row
+                try {
+                  const normalize = (value) => value.replace(/\*\*|__|~~|`/g, '').replace(/\s+/g, '')
+                  const needles = [...new Set(String(message.text).split(/\n+/).map(normalize)
+                    .filter((line) => line.length >= 3).map((line) => line.slice(0, 24)))]
+                  if (needles.length > 0) {
+                    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+                    let node
+                    while ((node = walker.nextNode())) {
+                      const value = normalize(node.nodeValue ?? '')
+                      if (needles.some((needle) => value.includes(needle)) && node.parentElement) {
+                        focus = node.parentElement
+                        break
+                      }
+                    }
+                  }
+                } catch {}
+                const scrollEl = row.ownerDocument.querySelector('[data-conversation-scroll]')
+                try {
+                  scrollEl?.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))
+                } catch {}
+                focus.scrollIntoView({ block: 'center' })
+                focus.classList.add('dsh-vl-jump-highlight')
+                window.setTimeout(() => focus.classList.remove('dsh-vl-jump-highlight'), 2200)
+                return
+              }
+              if (Number.isFinite(turn) && nudges < 60) {
+                const scrollEl = [...document.querySelectorAll('[data-conversation-scroll]')]
+                  .find((element) => element.scrollHeight > element.clientHeight + 20)
+                if (scrollEl) {
+                  if (nudges === 0 && Number.isFinite(maxTurn) && maxTurn > 1) {
+                    try {
+                      scrollEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))
+                    } catch {}
+                    const ratio = Math.max(0, Math.min(1, (turn - 1) / (maxTurn - 1)))
+                    scrollEl.scrollTop = Math.max(0, (scrollEl.scrollHeight - scrollEl.clientHeight) * ratio)
+                  } else {
+                    if (nudges === 1) {
+                      try {
+                        scrollEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))
+                      } catch {}
+                    }
+                    const visible = [...document.querySelectorAll('[data-chat-turn]')]
+                      .map((element) => Number(element.dataset.chatTurn))
+                      .filter(Number.isFinite)
+                    if (visible.length > 0) {
+                      const low = Math.min(...visible)
+                      const high = Math.max(...visible)
+                      if (turn < low) scrollEl.scrollTop -= Math.max(480, scrollEl.clientHeight * 2)
+                      else if (turn > high) scrollEl.scrollTop += Math.max(480, scrollEl.clientHeight * 2)
+                      else scrollEl.scrollTop += (turn - low + 0.5) * scrollEl.clientHeight * 0.6
+                    } else {
+                      scrollEl.scrollTop -= Math.max(480, scrollEl.clientHeight * 2)
+                    }
+                  }
+                  nudges += 1
+                  window.setTimeout(locate, 220)
+                  return
+                }
+              }
+              if (remaining-- > 0) window.setTimeout(locate, 160)
+            }
+            const waitForSession = () => {
+              if (!sameSession && controller.attachment?.sessionId !== targetSessionId) {
+                if (remaining-- > 0) window.setTimeout(waitForSession, 200)
+                return
+              }
+              locate()
+            }
+            window.setTimeout(waitForSession, sameSession ? 0 : 150)
+          }
+
+          const menuItem = (label, meta, onClick, options = {}) => h('button', {
+            type: 'button', role: 'menuitem', className: 'dsh-vl-dock-menu-btn',
+            disabled: menuBusy || options.disabled === true, onClick,
+          },
+            h('span', null, label),
+            meta ? h('span', { className: 'dsh-vl-dock-menu-state' }, meta) : null,
+          )
+
+          const busyVoice = state.phase !== 'idle'
+          const menu = menuOpen ? h('div', {
+            key: 'menu', ref: menuRef, className: 'dsh-vl-dock-menu', role: 'menu', 'aria-label': '语音助手快捷操作',
+            style: menuPosition ? { left: menuPosition.left, bottom: menuPosition.bottom } : undefined,
+          },
+            h('div', { className: 'dsh-vl-dock-menu-title' }, '语音助手'),
+            menuItem(busyVoice ? '停止当前语音' : '开始语音对话', null, () => {
+              setMenuOpen(false)
+              controller.toggle()
+            }, { disabled: state.voiceControl === false }),
+            h('div', { className: 'dsh-vl-dock-menu-sep', role: 'separator' }),
+            menuItem('回复后自动朗读', state.autoRead ? '已开启' : '已关闭', () => void toggleSetting('autoRead')),
+            menuItem('显示状态文字', state.showStatusText ? '已开启' : '已关闭', () => void toggleSetting('showStatusText')),
+            menuItem('任务完成语音提醒', state.completeNotifications ? '已开启' : '已关闭', () => void toggleSetting('completeNotifications')),
+            menuItem('语音控制', state.voiceControl ? '已开启' : '已关闭', () => void toggleSetting('voiceControl')),
+            h('div', { className: 'dsh-vl-dock-menu-sep', role: 'separator' }),
+            menuItem('重新录入声纹…', null, () => {
+              setMenuOpen(false)
+              void controller.beginVoiceprintEnrollment()
+            }, { disabled: state.voiceControl === false }),
+            menuItem('对话记录', null, openHistory),
+            menuItem('打开语音助手设置', null, openAssistantSettings),
+            menuError ? h('div', { className: 'dsh-vl-dock-menu-error', role: 'alert' }, menuError) : null,
+          ) : null
+
+          const settingsDialog = settingsOpen ? h('div', {
+            key: 'settings-backdrop', className: 'dsh-vl-settings-backdrop',
+            onMouseDown: (event) => { if (event.target === event.currentTarget) setSettingsOpen(false) },
+          }, h('div', {
+            className: 'dsh-vl-settings-panel', role: 'dialog', 'aria-modal': true,
+            'aria-label': '语音助手设置',
+          },
+            h('div', { className: 'dsh-vl-settings-head' },
+              h('span', null, '语音助手设置'),
+              h('button', {
+                type: 'button', className: 'dsh-vl-dock-close', 'aria-label': '关闭语音助手设置',
+                onClick: () => setSettingsOpen(false),
+              }, '×'),
+            ),
+            h(VoiceLoopSettings, { view: 'page' }),
+          )) : null
+
+          const historyMessages = historyData?.messages ?? []
+          const historyHasJumpable = historyMessages.some((message) => message.sessionId !== VOICE_CHAT_SESSION_ID)
+          const historyMeta = (historyData
+            ? [
+                `与语音助手的对话${historyData.sessionCount ? `（${historyData.sessionCount} 个会话）` : ''}`,
+                `已加载 ${historyMessages.length}／共 ${historyData.total} 条`,
+              ].join(' · ')
+            : '与语音助手的对话') + (historyHasJumpable ? ' · 点击会话消息可跳转' : '')
+          const renderHistoryItem = (message, index) => {
+            const localChat = message.sessionId === VOICE_CHAT_SESSION_ID
+            const children = [
+              h('div', { key: 'role', className: 'dsh-vl-history-role' },
+                h('span', null, message.role === 'user' ? '你' : '语音助手'),
+                h('span', { className: 'dsh-vl-history-session' },
+                  localChat ? '语音助手对话' : `会话 · ${message.sessionTitle || message.sessionId}`),
+                message.time
+                  ? h('span', { className: 'dsh-vl-history-time' },
+                      new Date(message.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }))
+                  : null,
+              ),
+              h('div', { key: 'text', className: 'dsh-vl-history-text' }, message.text),
+            ]
+            const key = `${message.sessionId ?? ''}:${message.messageId ?? index}`
+            if (localChat) {
+              return h('div', {
+                key, className: 'dsh-vl-history-item dsh-vl-history-local', 'data-role': message.role,
+              }, ...children)
+            }
+            return h('button', {
+              key, type: 'button', className: 'dsh-vl-history-item', 'data-role': message.role,
+              title: message.turn !== null && message.turn !== undefined
+                ? `跳到「${message.sessionTitle || message.sessionId || '会话'}」第 ${message.turn} 轮`
+                : '跳到这条消息所在会话',
+              onClick: () => jumpToHistoryMessage(message),
+            }, ...children)
+          }
+          const historyDialog = historyOpen ? h('div', {
+            key: 'history-backdrop', className: 'dsh-vl-settings-backdrop',
+            onMouseDown: (event) => { if (event.target === event.currentTarget) setHistoryOpen(false) },
+          }, h('div', {
+            className: 'dsh-vl-settings-panel dsh-vl-history-panel', role: 'dialog', 'aria-modal': true,
+            'aria-label': '对话记录',
+          },
+            h('div', { className: 'dsh-vl-settings-head' },
+              h('span', null, '对话记录'),
+              h('button', {
+                type: 'button', className: 'dsh-vl-dock-close', 'aria-label': '关闭对话记录',
+                onClick: () => setHistoryOpen(false),
+              }, '×'),
+            ),
+            h('div', { className: 'dsh-vl-history-meta' }, historyMeta),
+            historyLoading
+              ? h('div', { className: 'dsh-vl-history-status' }, '正在读取对话记录…')
+              : historyError
+                ? h('div', { className: 'dsh-vl-history-status', 'data-kind': 'error', role: 'alert' }, historyError)
+                : historyMessages.length === 0 && !state.chatPending
+                  ? h('div', { className: 'dsh-vl-history-status' }, '还没有语音对话记录。通过语音助手说出你的请求后，你的语音输入和助手回复会记录在这里。')
+                  : h('div', { className: 'dsh-vl-history-list', ref: historyListRef },
+                      historyData?.hasMore
+                        ? h('div', { className: 'dsh-vl-history-more' },
+                            h('button', {
+                              type: 'button', className: 'dsh-vl-history-more-btn',
+                              disabled: historyLoadingMore,
+                              onClick: () => { void loadMoreHistory() },
+                            }, historyLoadingMore
+                              ? '正在读取更早的记录…'
+                              : `加载更早的记录（还有 ${Math.max(0, historyData.total - historyMessages.length)} 条）`),
+                            historyMoreError
+                              ? h('div', { className: 'dsh-vl-history-more-error', role: 'alert' }, historyMoreError)
+                              : null,
+                          )
+                        : null,
+                      ...historyMessages.map(renderHistoryItem),
+                      state.chatPending
+                        ? h('div', { className: 'dsh-vl-history-item dsh-vl-history-pending', role: 'status' }, '语音助手正在思考并回答…')
+                        : null,
+                    ),
+          )) : null
+
+          const overlays = [menu, settingsDialog, historyDialog].filter(Boolean)
+
+          return h(React.Fragment, null,
+            h('style', { key: 'style' }, CSS),
+            h('div', {
+              key: 'dock', ref: dockRef, className: 'dsh-vl-dock', 'data-kind': kind,
+              role: menuOpen ? 'group' : (dismissible ? 'alert' : 'status'),
+            },
+              h('button', {
+                type: 'button',
+                className: state.showStatusText ? 'dsh-vl-dock-main' : 'dsh-vl-dock-main dsh-vl-dock-main-icon-only',
+                'aria-haspopup': 'menu',
+                'aria-label': state.showStatusText ? undefined : '语音助手快捷操作',
+                'aria-expanded': menuOpen, title: '点击打开语音助手快捷操作',
+                onClick: (event) => {
+                  setMenuError('')
+                  if (menuOpen) { setMenuOpen(false); return }
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  const menuWidth = Math.min(270, Math.max(160, window.innerWidth - 16))
+                  setMenuPosition({
+                    left: Math.max(8, Math.min(rect.left - 10, window.innerWidth - menuWidth - 8)),
+                    bottom: Math.max(8, window.innerHeight - rect.top + 6),
+                  })
+                  setMenuOpen(true)
+                },
+              },
+                h(VoiceLoopStatusIcon),
+                state.showStatusText ? h('span', { className: 'dsh-vl-dock-text' }, text) : null,
+                state.showStatusText ? h('span', { className: 'dsh-vl-dock-caret', 'aria-hidden': 'true' }, '▾') : null,
+              ),
+              dismissible
+                ? h('button', {
+                    type: 'button', className: 'dsh-vl-dock-close',
+                    'aria-label': t('dismiss'), title: t('dismiss'),
+                    onClick: () => controller.dismissNotice(),
+                  }, '×')
+                : null,
+            ),
+            overlays.length > 0
+              ? (DocumentPortal
+                  ? h(DocumentPortal, { key: 'document-overlays' }, overlays)
+                  : h(React.Fragment, { key: 'document-overlays' }, overlays))
+              : null,
+          )
+        }
+
+        // Native "plugins.row.config" entry. The plugin manager turns the
+        // 语音助手 row into a Configure control when this slot is present.
+        function VoiceLoopSettings(props) {
+          const [draft, setDraft] = React.useState(null)
+          const [message, setMessage] = React.useState('')
+          const [busy, setBusy] = React.useState(false)
+          const state = React.useSyncExternalStore(controller.subscribe, controller.getSnapshot)
+          const load = React.useCallback(() => {
+            controller.postAction({ action: 'getPluginConfig' }).then((result) => {
+              if (!result?.ok) {
+                setMessage('读取设置失败：' + (result?.error ?? '未知错误'))
+                return
+              }
+              const c = result.config
+              setDraft({
+                ...c,
+                wakeGroups: Array.isArray(c.wakeGroups)
+                  ? c.wakeGroups.map((g) => ({ word: g.word ?? '', aliases: Array.isArray(g.aliases) ? [...g.aliases] : [], voice: g.voice ?? '', language: g.language ?? '' }))
+                  : [],
+              })
+            }).catch((error) => {
+              setMessage('读取设置失败：' + (error instanceof Error ? error.message : String(error)))
+            })
+          }, [])
+          React.useEffect(() => {
+            if (props.view === 'page' && draft === null) load()
+          }, [props.view, draft, load])
+
+          if (props.view !== 'page') return null
+          if (draft === null) return h('div', { style: { padding: '12px 0' } }, message || '正在读取设置…')
+
+          const inputStyle = {
+            display: 'block', marginTop: 4, width: '100%', maxWidth: 520, boxSizing: 'border-box',
+            padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(128,128,128,.4)',
+            background: 'transparent', color: 'inherit', fontSize: 13,
+          }
+          const box = (key, label) => h('label', {
+            key, style: { display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0', fontSize: 13 },
+          }, h('input', {
+            type: 'checkbox', checked: draft[key] === true,
+            onChange: (event) => setDraft({ ...draft, [key]: event.target.checked }),
+          }), label)
+          const text = (key, label, hint) => h('label', {
+            key, style: { display: 'block', margin: '12px 0', fontSize: 13 },
+          }, label, hint ? h('div', { style: { opacity: 0.65, fontSize: 12, marginTop: 2 } }, hint) : null,
+          h('input', {
+            type: 'text', value: draft[key] ?? '', style: inputStyle,
+            onChange: (event) => setDraft({ ...draft, [key]: event.target.value }),
+          }))
+          const number = (key, label, hint) => h('label', {
+            key, style: { display: 'block', margin: '12px 0', fontSize: 13 },
+          }, label, hint ? h('div', { style: { opacity: 0.65, fontSize: 12, marginTop: 2 } }, hint) : null,
+          h('input', {
+            type: 'number', value: draft[key] ?? '', step: key === 'voiceThreshold' ? 0.05 : 1,
+            min: key === 'voiceThreshold' ? 0.3 : 3, max: key === 'voiceThreshold' ? 0.95 : 120,
+            style: inputStyle,
+            onChange: (event) => setDraft({ ...draft, [key]: event.target.value }),
+          }))
+          const choose = (value, options, onChange) => h('select', {
+            value, style: { ...inputStyle, maxWidth: 260 },
+            onChange: (event) => onChange(event.target.value),
+          }, options.map(([optionValue, label]) => h('option', { key: optionValue, value: optionValue }, label)))
+          const voiceOptions = [['', '跟随朗读设置'], ['stella', '女声'], ['tide', '男声']]
+          const languageOptions = [['', '跟随语音输入设置'], ['auto', '自动'], ['zh', '中文'], ['en', '英文'], ['yue', '粤语'], ['ja', '日语'], ['ko', '韩语']]
+          const setGroup = (index, patch) => setDraft({
+            ...draft,
+            wakeGroups: draft.wakeGroups.map((group, i) => i === index ? { ...group, ...patch } : group),
+          })
+          const setAliases = (index, value) => setGroup(index, {
+            aliases: value.split(/[，,、;；\n]+/).map((alias) => alias.trim()).filter(Boolean),
+          })
+
+          const save = async () => {
+            setBusy(true)
+            setMessage('正在保存…')
+            try {
+              const result = await controller.postAction({
+                action: 'updatePluginConfig',
+                config: {
+                  hotkey: draft.hotkey,
+                  voiceprintHotkey: draft.voiceprintHotkey,
+                  autoRead: draft.autoRead === true,
+                  showStatusText: draft.showStatusText === true,
+                  maxSeconds: Number(draft.maxSeconds),
+                  ackText: draft.ackText,
+                  voiceprint: draft.voiceprint === true,
+                  voiceThreshold: Number(draft.voiceThreshold),
+                  completeNotifications: draft.completeNotifications === true,
+                  voiceControl: draft.voiceControl === true,
+                  wakeGroups: draft.wakeGroups,
+                },
+              })
+              if (!result?.ok) {
+                setMessage('保存失败：' + (result?.error ?? '未知错误'))
+                return
+              }
+              setMessage('已保存，正在重新加载…')
+            } catch (error) {
+              setMessage('保存失败：' + (error instanceof Error ? error.message : String(error)))
+            } finally {
+              setBusy(false)
+            }
+          }
+
+          const count = state.voiceprint?.count ?? 0
+          const group = (g, index) => h('div', {
+            key: index,
+            style: { border: '1px solid rgba(128,128,128,.3)', borderRadius: 8, padding: 12, margin: '10px 0' },
+          },
+            h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 } },
+              h('strong', null, `第 ${index + 1} 组`),
+              h('button', {
+                type: 'button', disabled: busy, style: { padding: '2px 10px', borderRadius: 6, cursor: 'pointer' },
+                onClick: () => setDraft({ ...draft, wakeGroups: draft.wakeGroups.filter((_, i) => i !== index) }),
+              }, '删除')),
+            h('label', { style: { display: 'block', margin: '8px 0', fontSize: 13 } }, '唤醒词',
+              h('input', { type: 'text', value: g.word, style: inputStyle, onChange: (event) => setGroup(index, { word: event.target.value }) })),
+            h('label', { style: { display: 'block', margin: '8px 0', fontSize: 13 } }, '同音别名',
+              h('div', { style: { opacity: 0.65, fontSize: 12, marginTop: 2 } }, '多个别名用逗号分隔。'),
+              h('input', { type: 'text', value: g.aliases.join('、'), style: inputStyle, onChange: (event) => setAliases(index, event.target.value) })),
+            h('div', { style: { display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 13 } },
+              h('label', null, '音色', choose(g.voice, voiceOptions.some(([v]) => v === g.voice) ? voiceOptions : [...voiceOptions, [g.voice, g.voice]], (value) => setGroup(index, { voice: value }))),
+              h('label', null, '语言', choose(g.language, languageOptions.some(([v]) => v === g.language) ? languageOptions : [...languageOptions, [g.language, g.language]], (value) => setGroup(index, { language: value }))),
+            ),
+          )
+
+          return h('div', { style: { padding: '8px 0 16px', maxWidth: 720 } },
+            h('div', { style: { fontSize: 13, opacity: 0.7, marginBottom: 10 } },
+              count > 0 ? `已登记你的声音 ${count} 段。保存后会自动重新加载。` : '还没有登记声纹，第一次成功唤醒时会自动建立。'),
+            box('voiceControl', '语音控制（总开关）'),
+            box('autoRead', '回复后自动朗读'),
+            box('showStatusText', '显示状态文字'),
+            box('voiceprint', '只回应我的声音（声纹验证）'),
+            box('completeNotifications', '任务完成语音提醒'),
+            number('voiceThreshold', '声纹严格度', '越高越严格。'),
+            number('maxSeconds', '最长录音时间（秒）', '到时自动结束并提交。'),
+            text('hotkey', '主语音快捷键', '例如 option+space 或 control+option+space。'),
+            text('voiceprintHotkey', '重新录入声纹快捷键', '留空可禁用；例如 control+option+v。'),
+            text('ackText', '兜底回应文字', '智能回应暂时不可用时使用。'),
+            h('div', { style: { margin: '18px 0 8px', fontSize: 13, fontWeight: 600 } }, '唤醒词和别名'),
+            draft.wakeGroups.map(group),
+            h('button', {
+              type: 'button', disabled: busy,
+              style: { padding: '4px 12px', borderRadius: 6, cursor: 'pointer', marginBottom: 8 },
+              onClick: () => setDraft({ ...draft, wakeGroups: [...draft.wakeGroups, { word: '', aliases: [], voice: '', language: '' }] }),
+            }, '＋ 添加一组'),
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 } },
+              h('button', {
+                type: 'button', disabled: busy, onClick: save,
+                style: { padding: '6px 16px', borderRadius: 6, cursor: 'pointer' },
+              }, busy ? '保存中…' : '保存配置'),
+              h('button', {
+                type: 'button', disabled: busy, onClick: load,
+                style: { padding: '6px 16px', borderRadius: 6, cursor: 'pointer' },
+              }, '重新读取'),
+            ),
+            message ? h('div', { role: 'status', style: { marginTop: 10, fontSize: 13 } }, message) : null,
+          )
+        }
+
+        ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
+          name: 'conversation.input.right', id: 'voice-loop', order: 20, locale: NS,
+        }, VoiceLoopButton))
+        ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+          name: 'conversation.composer.dock', id: 'voice-loop-status', order: 20, locale: NS,
+        }, VoiceLoopDock))
+        ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
+          name: 'plugins.row.config', key: '@local/dsh-voice-loop#voice-loop', locale: NS,
+        }, VoiceLoopSettings))
+      },
+    }
+  },
+})

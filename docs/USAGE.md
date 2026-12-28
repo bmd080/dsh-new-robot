@@ -1,0 +1,41 @@
+# Voice assistant
+
+Talk to DSH by voice: use a wake word or a shortcut to ask a question or give an instruction, then listen to the reply.
+
+## Main features
+
+- **Voice wake**: say “大肥鱼” for a female voice or “小D小D” for a male voice. You can also press ⌥Space to start speaking.
+- **Smart response**: a wake word alone gets a short reply such as “在呢”; when the request needs a real conversation, the target is briefly acknowledged before it is submitted.
+- **Direct conversation**: ordinary wake-word requests (chat, quick questions) are answered directly by the voice assistant and shown live in **对话记录**; they never open a workspace conversation. The voice assistant runs in its own **hidden session** (not shown in the DSH workspace) with the full tools of the standard preset — web search, files, commands, and more — and remembers the conversation context. Weather, news, and other up-to-date questions are looked up with tools before answering. Only an explicit request such as “新开会话” / “新建一个会话” opens a new conversation; naming a conversation (“在某某会话里处理”) or explicitly saying “就在当前会话里处理” hands the request to that conversation.
+- **Read replies aloud**: assistant replies are spoken in the matching voice.
+- **Continuous conversation**: keep speaking within 15 seconds after a reply — no wake word needed. Follow-ups in a direct conversation are routed with the same rules.
+- **Interrupt any time**: say the wake word while waiting for a reply or while it is being read to interrupt it. While a direct voice-assistant reply is being spoken you can also simply start talking — no wake word needed — to interrupt and ask the next question; short commands such as “停” / “停止” / “等一下” / “别说了” stop the reading and keep listening.
+- **Owner only**: the assistant only answers your voice. It creates a voiceprint on first use; press ⌃⌥V to record it again.
+- **Conversation-specific voice**: the voice button beside the composer and the main shortcut still send your speech to the conversation you are viewing, for handling things in a specific conversation.
+- **Completion notice**: tasks started by voice, or tasks where you said “做完通知我” (tell me when done), end with a short spoken notice. Ordinary text-only tasks stay quiet.
+
+## Settings
+
+Open **Plugins → 语音助手 → Components → Configure 语音助手**. Change a setting and choose **保存配置** (Save configuration); it takes effect automatically.
+
+- **Voice control**: master switch. Turning it off pauses wake words, shortcuts, and voice conversations.
+- **Read replies aloud**
+- **Show status text**: on by default, so the status bar shows both the icon and status text. Turn it off to show only the animated icon, still clickable to reopen the menu.
+- **Owner voiceprint verification**
+- **Voiceprint strictness**: higher is stricter.
+- **Maximum recording time**: the limit for shortcut-driven recording; it ends and submits when time is up.
+- **Main voice shortcut** and **re-record voiceprint shortcut**: customizable; leave the latter empty to disable it.
+- **Fallback reply**: what is said if the smart response is unavailable.
+- **Completion voice notice**
+- **Wake words and aliases**: set the wake word, similar-sounding aliases, voice, and language; add or remove groups.
+
+Click the voice assistant status at the bottom of the conversation (for example “请先唤醒· 或按 ⌥Space”) to open a quick menu: start or stop a voice conversation, toggle **Read replies aloud**, **Show status text**, **Completion voice notice**, or **Voice control**, re-record the voiceprint, view **对话记录** (only the turns you spoke to the voice assistant and the assistant’s reply to each turn, including routed voice operations executed in other sessions and their results; ordinary typed chats are not included), or open the in-place voice assistant settings dialog. Records are chronological and tagged with their location: direct voice-assistant chat is labelled 语音助手对话 and runs in the assistant’s hidden session without pointing at any workspace conversation, while turns handled in a real conversation are labelled 会话 · title. While the dialog is open, new questions, the thinking state, and replies appear in it live without reopening. It loads the latest 80 messages first, and **加载更早的记录** loads earlier pages. Click a record tagged with a conversation to jump to that message (switching sessions if needed) with a brief highlight; 语音助手对话 records already live in the dialog and do not jump. The log starts accumulating with this version; older session logs cannot tell voice from typed input, so they are not backfilled. If voice control is turned off, the status reads 语音控制已关闭 and remains clickable so you can turn it back on. Warning states turn the icon and sound wave into a red animation.
+
+Common switches are also in the whale menu in the menu bar.
+
+## Tips
+
+- Enable the Voice input and Read aloud plugins and allow microphone access.
+- If there is unsent text in the composer, voice input will not start recording and will not overwrite your draft.
+- After you log in to macOS, the voice assistant starts with DSH automatically.
+- Voiceprint matching runs locally; speech recognition and playback after waking use the voice services you have enabled.

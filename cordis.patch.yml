@@ -1,0 +1,42 @@
+# Voice loop / 大肥鱼
+# group.voice 是大肥鱼当前 DeepSeek TTS 的音色：stella=女声，tide=男声。
+# group.language 是唤醒后识别请求所用的语言提示：auto / zh / en / yue / ja / ko。
+- insert:
+    - id: voice-loop
+      name: '@local/dsh-voice-loop'
+      config:
+        hotkey: option+space
+        voiceprintHotkey: control+option+v
+        autoRead: true
+        maxSeconds: 60
+        ackText: 我在，请说。
+        voiceprint: true
+        voiceThreshold: 0.5
+        completeNotifications: true
+        voiceControl: true
+        wakeGroups:
+          - word: 大肥鱼
+            aliases:
+              - 大飞鱼
+              - 大菲鱼
+              - 大飞宇
+              - 大肥宇
+              - 大飞雨
+              - 大肥雨
+              - 大飞语
+              - 大飞玉
+              - 大飞音率
+              - 大科医院
+              - 那可鱼
+              - 大科鱼
+            voice: stella
+            language: zh
+          - word: 小D小D
+            aliases:
+              - 小迪小迪
+              - 你好小D
+              - 你好小迪
+              - 嗨小D
+              - 嘿小D
+            voice: tide
+            language: zh

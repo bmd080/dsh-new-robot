@@ -1,0 +1,36 @@
+{
+  "name": "@local/dsh-voice-loop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "语音助手 — wake-word and global-hotkey voice loop: recognize, submit to the current session, and read the reply aloud.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "bin/voice-hotkey",
+    "helper/voice-hotkey.swift",
+    "assets",
+    "README.md",
+    "docs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}
