@@ -12,6 +12,13 @@ window.__ModuleLoader__.load({
   id: 'dsh-new-robot',
   factory(require) {
     const React = require('react')
+    let MarkdownText = null
+    let UserMessageBubble = null
+    try {
+      const primitives = require('@deepseek-ai/dsh-client-ui-primitives/client')
+      MarkdownText = primitives.MarkdownText ?? null
+      UserMessageBubble = primitives.UserMessageBubble ?? null
+    } catch {}
     const h = React.createElement
     const NS = 'voice-loop'
     const EVENTS_PATH = '/api/voice-loop/events'
@@ -28,6 +35,12 @@ window.__ModuleLoader__.load({
       'label.waiting': '等待回复…',
       'label.reading': '停止朗读',
       'label.awake': '已唤醒，请说…',
+      'markdown.copy': '复制',
+      'markdown.copied': '复制成功',
+      'markdown.codeBlock': '代码块',
+      'markdown.wrap': '自动换行',
+      'markdown.unwrap': '取消自动换行',
+      'markdown.footnotes': '脚注',
       dismiss: '关闭',
       'dock.starting': '正在请求麦克风… 再按 {hotkey} 取消',
       'dock.recording': '正在听… 再按 {hotkey} 结束并发送',
@@ -81,6 +94,12 @@ window.__ModuleLoader__.load({
       'label.waiting': 'Waiting for reply…',
       'label.reading': 'Stop reading',
       'label.awake': 'Awake — speak…',
+      'markdown.copy': 'Copy',
+      'markdown.copied': 'Copied',
+      'markdown.codeBlock': 'Code block',
+      'markdown.wrap': 'Wrap',
+      'markdown.unwrap': 'Unwrap',
+      'markdown.footnotes': 'Footnotes',
       dismiss: 'Dismiss',
       'dock.starting': 'Requesting the microphone… press {hotkey} to cancel',
       'dock.recording': 'Listening… press {hotkey} to stop and send',
@@ -262,8 +281,13 @@ window.__ModuleLoader__.load({
   line-height: calc(22px + var(--dsh-content-font-delta, 0px));
   white-space: pre-wrap; word-break: break-word;
 }
+.dsh-vl-history-item[data-role="user"] .dsh-vl-history-bubble-host {
+  max-width: min(var(--dsh-chat-bubble-max-width, 525px), 82%);
+}
 .dsh-vl-history-message {
-  width: 100%; padding: 1px 0; color: var(--dsw-alias-label-primary, #eeeeee);
+  width: 100%; min-width: 0; padding: 1px 0; color: var(--dsw-alias-label-primary, #eeeeee);
+}
+.dsh-vl-history-plain {
   font-size: var(--dsh-content-font-size, 14px);
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
   white-space: pre-wrap; overflow-wrap: anywhere;
@@ -291,11 +315,14 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-brand-primary, #67c7fe);
 }
 .dsh-vl-history-jump:hover .dsh-vl-history-bubble,
-.dsh-vl-history-jump:focus-visible .dsh-vl-history-bubble {
+.dsh-vl-history-jump:hover .dsh-vl-history-bubble-host,
+.dsh-vl-history-jump:focus-visible .dsh-vl-history-bubble,
+.dsh-vl-history-jump:focus-visible .dsh-vl-history-bubble-host {
   background: var(--dsw-specific-bubble-highlight, var(--dsw-specific-bubble, rgba(128, 128, 128, 0.25)));
 }
 .dsh-vl-history-jump:focus-visible { outline: none; }
 .dsh-vl-history-jump:focus-visible .dsh-vl-history-bubble,
+.dsh-vl-history-jump:focus-visible .dsh-vl-history-bubble-host,
 .dsh-vl-history-jump:focus-visible .dsh-vl-history-message {
   outline: 2px solid var(--dsw-alias-brand-primary, #4477dd); outline-offset: 4px;
   border-radius: var(--dsw-radius-md, 8px);
@@ -3031,6 +3058,18 @@ window.__ModuleLoader__.load({
 
         function VoiceLoopDock(props) {
           const { t } = props
+          const historyMarkdownLabels = React.useMemo(() => ({
+            code: {
+              copyLabel: t('markdown.copy'),
+              copiedLabel: t('markdown.copied'),
+              toolbarLabels: {
+                codeLabel: t('markdown.codeBlock'),
+                wrapLabel: t('markdown.wrap'),
+                unwrapLabel: t('markdown.unwrap'),
+              },
+            },
+            footnotes: t('markdown.footnotes'),
+          }), [t])
           const DocumentPortal = typeof props.useDocumentPortal === 'function' ? props.useDocumentPortal() : null
           const state = React.useSyncExternalStore(controller.subscribe, controller.getSnapshot)
           const [menuOpen, setMenuOpen] = React.useState(false)
@@ -3406,11 +3445,17 @@ window.__ModuleLoader__.load({
           const renderHistoryItem = (message, index) => {
             const localChat = message.sessionId === VOICE_CHAT_SESSION_ID
             const isUser = message.role === 'user'
+            const text = typeof message.text === 'string' ? message.text : String(message.text ?? '')
+            const content = isUser
+              ? (UserMessageBubble !== null
+                  ? h(UserMessageBubble, { key: 'text', className: 'dsh-vl-history-bubble-host' }, text)
+                  : h('div', { key: 'text', className: 'dsh-vl-history-bubble' }, text))
+              : (MarkdownText !== null
+                  ? h('div', { key: 'text', className: 'dsh-vl-history-message' },
+                      h(MarkdownText, { text, labels: historyMarkdownLabels }))
+                  : h('div', { key: 'text', className: 'dsh-vl-history-message dsh-vl-history-plain' }, text))
             const children = [
-              h('div', {
-                key: 'text',
-                className: isUser ? 'dsh-vl-history-bubble' : 'dsh-vl-history-message',
-              }, message.text),
+              content,
               h('div', { key: 'role', className: 'dsh-vl-history-role' },
                 h('span', { className: 'dsh-vl-history-role-name' }, isUser ? '你' : '语音助手'),
                 localChat
