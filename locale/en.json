@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Voice assistant",
-    "description": "Turn DSH into a voice companion that’s always ready to talk. Say “大肥鱼” or “小D小D”, or press ⌥Space, to start talking; replies stream aloud, and follow-ups need no second wake word for 15 seconds. Cut in naturally even on speakers: WebRTC AEC3 cancels echo, the assistant turns its volume down first, and stops playback only after confirming a real request — backchannels such as “嗯” or “好的” won’t stop it. Everyday questions go to a hidden agent without cluttering your workspace; hand bigger jobs to a named or new session and get a spoken summary when they finish, with gentle spoken reassurance during long waits. Owner voiceprint, voice history, and customizable wake words are built in. macOS Apple Silicon only; requires the DSH Voice input and Read aloud plugins.",
+    "description": "Turn DSH into a voice companion that’s always ready to talk. Say “大肥鱼” or “小胖头”, or press ⌥Space, to start talking; replies stream aloud, and follow-ups need no second wake word for 15 seconds. Cut in naturally even on speakers: WebRTC AEC3 cancels echo, the assistant turns its volume down first, and stops playback only after confirming a real request — backchannels such as “嗯” or “好的” won’t stop it. Everyday questions go to a hidden agent without cluttering your workspace; hand bigger jobs to a named or new session and get a spoken summary when they finish, with gentle spoken reassurance during long waits. Owner voiceprint, voice history, and customizable wake words are built in. macOS Apple Silicon only; requires the DSH Voice input and Read aloud plugins.",
     "detail": "docs/USAGE.md"
   }
 }

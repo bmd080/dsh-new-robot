@@ -560,7 +560,7 @@ window.__ModuleLoader__.load({
     /**
      * Turn configured wake groups into normalized term entries. Every term
      * keeps the voice and language hint of the group it belongs to, because
-     * e.g. 大肥鱼 can be female while 小D小D is male.
+     * e.g. 大肥鱼 can be female while 小胖头 is male.
      */
     function buildWakeTerms(groups) {
       const byTerm = new Map()
