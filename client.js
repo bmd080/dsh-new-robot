@@ -378,109 +378,12 @@ window.__ModuleLoader__.load({
   background: rgba(212, 155, 47, 0.12); color: var(--dsw-alias-state-warn-primary, #d49b2f);
   font-size: 12px; line-height: 18px;
 }
-.dsh-vl-native-trace-list {
-  flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
-  padding: 4px 20px 22px; overscroll-behavior: contain;
+.dsh-vl-native-view-host {
+  flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden;
 }
-.dsh-vl-native-trace-row {
-  flex: none; padding: 9px 0 10px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.2));
-}
-.dsh-vl-native-trace-row:last-child { border-bottom: 0; }
-.dsh-vl-native-trace-head {
-  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
-  font-size: 11px; line-height: 16px;
-  color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.8));
-}
-.dsh-vl-native-trace-label {
-  font-weight: 600; color: var(--dsw-alias-label-secondary, rgba(128, 128, 128, 0.9));
-}
-.dsh-vl-native-trace-row[data-kind="tool"] .dsh-vl-native-trace-label { color: var(--dsw-alias-state-warn-primary, #d49b2f); }
-.dsh-vl-native-trace-title {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px;
-  color: var(--dsw-alias-label-primary, #eeeeee);
-}
-.dsh-vl-native-trace-error { color: var(--dsw-alias-state-error-primary, #c74444); }
-.dsh-vl-native-trace-time {
-  margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums;
-}
-.dsh-vl-native-trace-duration { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.dsh-vl-native-trace-meta {
-  margin-top: 2px; font-size: 11px; line-height: 16px;
-  color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.8));
-}
-.dsh-vl-native-trace-text {
-  margin-top: 4px; font-size: 13px; line-height: 20px;
-  color: var(--dsw-alias-label-primary, #eeeeee); white-space: pre-wrap; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
-}
-.dsh-vl-native-stats-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.dsh-vl-native-stats-bar {
-  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 8px 20px; border-bottom: 0.5px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.2));
-  font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.8));
-}
-.dsh-vl-native-stats-note { min-width: 0; }
-.dsh-vl-native-stats-bar .dsh-vl-history-more-btn { flex: none; }
-.dsh-vl-native-stats-scroll {
-  flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
-}
-.dsh-vl-native-stats-table {
-  width: 100%; min-width: 1080px; border-collapse: collapse; table-layout: auto;
-  font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-primary, #eeeeee);
-}
-.dsh-vl-native-stats-table th {
-  position: sticky; top: 0; z-index: 2; padding: 8px 10px; text-align: right;
-  font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap;
-  color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.85));
-  background: var(--dsw-alias-bg-base, #1b1b1b);
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.3));
-}
-.dsh-vl-native-stats-table td {
-  padding: 8px 10px; vertical-align: top;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.18));
-}
-.dsh-vl-native-stat-left { text-align: left !important; }
-.dsh-vl-native-stat-num {
-  text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums;
-}
-.dsh-vl-native-stat-scope { white-space: nowrap; }
-.dsh-vl-native-stat-toggle {
-  display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0;
-  background: transparent; color: var(--dsw-alias-label-primary, #eeeeee);
-  font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap;
-}
-.dsh-vl-native-stat-toggle:hover { color: var(--dsw-alias-brand-primary, #67c7fe); }
-.dsh-vl-native-stat-toggle:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #4477dd); outline-offset: 2px; border-radius: 4px; }
-.dsh-vl-native-stat-caret { font-size: 10px; opacity: 0.7; }
-.dsh-vl-native-stat-running {
-  display: inline-block; margin-left: 5px; font-size: 10px; line-height: 14px;
-  color: var(--dsw-alias-state-warn-primary, #d49b2f);
-}
-.dsh-vl-native-stat-prompt, .dsh-vl-native-stat-did {
-  max-width: 220px; min-width: 90px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.dsh-vl-native-stat-prompt { color: var(--dsw-alias-label-secondary, rgba(128, 128, 128, 0.9)); }
-.dsh-vl-native-stat-did { color: var(--dsw-alias-label-secondary, rgba(128, 128, 128, 0.9)); }
-.dsh-vl-native-stat-time {
-  white-space: nowrap; font-variant-numeric: tabular-nums;
-  color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.8));
-}
-.dsh-vl-native-stat-step td {
-  padding-top: 6px; padding-bottom: 6px; font-size: 11px;
-  color: var(--dsw-alias-label-secondary, rgba(128, 128, 128, 0.9));
-  background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.05));
-}
-.dsh-vl-native-step-scope {
-  display: inline-block; padding-left: 16px; white-space: nowrap;
-  color: var(--dsw-alias-label-tertiary, rgba(128, 128, 128, 0.85));
-}
-.dsh-vl-native-stat-total td {
-  position: sticky; bottom: 0; z-index: 1; padding-top: 9px; padding-bottom: 9px;
-  font-weight: 600; white-space: nowrap;
-  background: var(--dsw-alias-bg-layer-2, #242424);
-  border-top: 0.5px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.35));
-  border-bottom: 0;
+.dsh-vl-native-view-host > * {
+  flex: 1 1 0; min-height: 0; min-width: 0; width: 100%;
+  margin-block: 0 !important; padding-bottom: 0 !important;
 }
 @keyframes dsh-vl-jump-flash {
   0% { outline: 2px solid rgba(103, 199, 254, 0.85); background-color: rgba(103, 199, 254, 0.12); }
@@ -3186,268 +3089,80 @@ window.__ModuleLoader__.load({
         }
 
     const NATIVE_SESSION_IDLE = {
-      status: 'idle', sessionId: null, error: '', session: null, stats: null, trajectory: null,
+      status: 'idle', sessionId: null, error: '',
       available: { stats: false, trajectory: false }, partialError: '',
     }
-    const nativeIsNumber = (value) => typeof value === 'number' && Number.isFinite(value)
-    const nativeDASH = '—'
-    const formatNativeMs = (value) => {
-      if (!nativeIsNumber(value)) return nativeDASH
-      if (value >= 60000) return `${(value / 60000).toFixed(1)} min`
-      return value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${Math.round(value)} ms`
+    const NATIVE_EMPTY_STATS_SNAPSHOT = { turns: [], stepCount: 0 }
+    const NATIVE_EMPTY_TRAJECTORY_SNAPSHOT = {
+      eventNodes: [], eventLocations: new Map(), requests: [], callSchemas: new Map(),
+      partial: null, runningCalls: [],
     }
-    const formatNativeTokens = (value) => {
-      if (!nativeIsNumber(value)) return nativeDASH
-      return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+    const NATIVE_EMPTY_PREFERENCES = {
+      mode: 'newest', showTotals: false, showEvents: false, showContextDelta: false,
+      contextMode: 'latest',
     }
-    const formatNativeTokensShort = (value) => {
-      if (!nativeIsNumber(value)) return nativeDASH
-      if (value >= 10000000) return `${(value / 1000000).toFixed(1)}M`
-      return value >= 1000 ? `${(value / 1000).toFixed(1)}K` : `${(value / 1000).toFixed(2)}K`
+    const NATIVE_RUNTIME_EMPTY = {
+      session: null, trajectorySource: null, projectionSources: {},
+      views: { trajectory: null, stats: null },
     }
-    const formatNativePercent = (value) => nativeIsNumber(value) ? `${(value * 100).toFixed(2)}%` : nativeDASH
-    const formatNativeTps = (value) => nativeIsNumber(value) ? `${value.toFixed(1)} tok/s` : nativeDASH
-    const nativePad = (value) => String(value).padStart(2, '0')
-    const formatNativeStepClock = (value) => {
-      if (!nativeIsNumber(value)) return nativeDASH
-      const date = new Date(value)
-      return `${nativePad(date.getMonth() + 1)}-${nativePad(date.getDate())} `
-        + `${nativePad(date.getHours())}:${nativePad(date.getMinutes())}:${nativePad(date.getSeconds())}`
+
+    function useHostSnapshot(source, fallback) {
+      const subscribe = React.useCallback((listener) => {
+        if (!source || typeof source.subscribe !== 'function') return () => {}
+        return source.subscribe(listener)
+      }, [source])
+      const getSnapshot = React.useCallback(() => {
+        if (!source || typeof source.getSnapshot !== 'function') return fallback
+        const value = source.getSnapshot()
+        return value === undefined ? fallback : value
+      }, [source, fallback])
+      return React.useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
     }
-    const nativeUsageContext = (usage) => {
-      if (!usage || typeof usage !== 'object') return null
-      const parts = [usage.inputTokens, usage.cacheReadTokens, usage.cacheWriteTokens].filter(nativeIsNumber)
-      return parts.length > 0 ? parts.reduce((sum, value) => sum + value, 0) : null
-    }
-    const nativeBlockText = (blocks) => {
-      if (!Array.isArray(blocks)) return ''
-      const parts = []
-      for (const block of blocks) {
-        if (!block || typeof block !== 'object') continue
-        if ((block.type === 'text' || block.kind === 'text') && typeof block.text === 'string' && block.text !== '') {
-          parts.push(block.text)
-        }
+
+    function NativeConversationView({ runtime, session, sessionId, trajectorySource, projectionSources }) {
+      const injected = runtime && runtime.injected ? runtime.injected : {}
+      const injectedHooks = injected.hooks && typeof injected.hooks === 'object' ? injected.hooks : {}
+      const sessionValue = useHostSnapshot(session, null)
+      const trajectoryValue = useHostSnapshot(trajectorySource, NATIVE_EMPTY_TRAJECTORY_SNAPSHOT)
+      const durationValue = useHostSnapshot(injectedHooks.duration, false)
+      const statsValue = useHostSnapshot(injectedHooks.stats, NATIVE_EMPTY_STATS_SNAPSHOT)
+      const preferencesValue = useHostSnapshot(injectedHooks.preferences, NATIVE_EMPTY_PREFERENCES)
+      const sessionStatsValue = useHostSnapshot(projectionSources?.sessionStats, undefined)
+      const tokenUsageValue = useHostSnapshot(projectionSources?.tokenUsage, undefined)
+      const useSession = React.useCallback((selector) => selector(sessionValue), [sessionValue])
+      const useTrajectory = React.useCallback((selector) => selector(trajectoryValue), [trajectoryValue])
+      const useDuration = React.useCallback((selector) => selector(durationValue), [durationValue])
+      const useStats = React.useCallback((selector) => selector(statsValue), [statsValue])
+      const usePreferences = React.useCallback((selector) => selector(preferencesValue), [preferencesValue])
+      const useProjection = React.useCallback((key) => {
+        if (key === 'sessionStats') return sessionStatsValue
+        if (key === 'tokenUsage') return tokenUsageValue
+        return undefined
+      }, [sessionStatsValue, tokenUsageValue])
+      const useAccess = React.useCallback(() => true, [])
+      const renderSlot = React.useMemo(() => () => null, [])
+      const noop = React.useMemo(() => () => {}, [])
+      const { hooks: _hooks, keyedHooks: _keyedHooks, ...injectedProps } = injected
+      const props = {
+        ...injectedProps,
+        sessionId,
+        useSession,
+        useTrajectory,
+        useDuration,
+        useStats,
+        usePreferences,
+        useProjection,
+        useAccess,
+        renderSlot,
+        viewRequest: null,
+        completeViewRequest: noop,
+        openView: noop,
+        inspectCall: undefined,
+        inspectRequest: undefined,
+        t: runtime.t,
       }
-      return parts.join('\n')
+      return h(runtime.component, props)
     }
-    const nativeBlocksSummary = (blocks) => {
-      if (!Array.isArray(blocks)) return ''
-      const text = nativeBlockText(blocks)
-      if (text.trim() !== '') return text
-      const tools = blocks
-        .filter((block) => block && block.kind === 'tool-call' && typeof block.name === 'string' && block.name !== '')
-        .map((block) => block.name)
-      if (tools.length > 0) return `调用工具：${tools.join('、')}`
-      const reasoning = blocks
-        .filter((block) => block && block.kind === 'reasoning' && typeof block.text === 'string' && block.text !== '')
-        .map((block) => block.text)
-        .join('\n')
-      return reasoning
-    }
-    const nativePreview = (text, max = 600) => {
-      if (typeof text !== 'string') return ''
-      const trimmed = text.trim()
-      return trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed
-    }
-    const nativeAggregateTotals = (turns) => {
-      let stepCount = 0
-      let outputSum = 0
-      let outputMeasured = false
-      let read = 0
-      let write = 0
-      let contextSum = 0
-      let cacheMeasured = false
-      let ttftSum = 0
-      let ttftMeasured = false
-      let ttftPending = 0
-      let modelSum = 0
-      let modelMeasured = false
-      let modelPending = 0
-      let decodeSum = 0
-      let toolSum = 0
-      let toolMeasured = false
-      let toolPending = 0
-      let wallSum = 0
-      let wallMeasured = false
-      let cumulative = 0
-      let cumulativeMeasured = false
-      for (const turn of turns) {
-        const steps = Array.isArray(turn.steps) ? turn.steps : []
-        stepCount += steps.length
-        if (nativeIsNumber(turn.output)) { outputSum += turn.output; outputMeasured = true }
-        if (nativeIsNumber(turn.cacheRead) && nativeIsNumber(turn.cacheContext)) {
-          read += turn.cacheRead
-          write += turn.cacheWrite ?? 0
-          contextSum += turn.cacheContext
-          cacheMeasured = true
-        }
-        if (nativeIsNumber(turn.ttft)) { ttftSum += turn.ttft; ttftMeasured = true }
-        ttftPending += turn.ttftPending ?? 0
-        if (nativeIsNumber(turn.model)) { modelSum += turn.model; modelMeasured = true }
-        modelPending += turn.modelPending ?? 0
-        if (nativeIsNumber(turn.decode)) decodeSum += turn.decode
-        if (nativeIsNumber(turn.tool)) { toolSum += turn.tool; toolMeasured = true }
-        toolPending += turn.toolPending ?? 0
-        if (nativeIsNumber(turn.wall)) { wallSum += turn.wall; wallMeasured = true }
-        for (const step of steps) {
-          if (!nativeIsNumber(step.context)) continue
-          cumulative += step.context
-          cumulativeMeasured = true
-        }
-      }
-      return {
-        turnCount: turns.length,
-        stepCount,
-        context: cumulativeMeasured ? cumulative : null,
-        output: outputMeasured ? outputSum : null,
-        cacheHit: cacheMeasured && contextSum > 0 ? Math.min(1, read / contextSum) : null,
-        ttft: ttftMeasured ? ttftSum : null,
-        ttftPending: ttftMeasured ? ttftPending : 0,
-        model: modelMeasured ? modelSum : null,
-        modelPending,
-        tps: outputMeasured && decodeSum > 0 && outputSum > 0 ? outputSum / (decodeSum / 1000) : null,
-        tool: toolMeasured ? toolSum : null,
-        toolPending,
-        wall: wallMeasured ? wallSum : null,
-      }
-    }
-    const nativeExecutionText = (metrics) => {
-      const tools = Array.isArray(metrics?.tools) ? metrics.tools : []
-      if (tools.length > 0) return tools.map((tool) => `${tool.name} ×${tool.count}`).join('，')
-      const answer = nativePreview(typeof metrics?.answer === 'string' ? metrics.answer : '', 120)
-      return answer !== '' ? answer : nativeDASH
-    }
-    const nativeTrajectoryRows = (trajectory) => {
-      if (!trajectory || typeof trajectory !== 'object') return []
-      const rows = []
-      const pushTool = (call, depth) => {
-        if (!call || typeof call !== 'object') return
-        const isResult = call.kind === 'tool-result'
-        const name = typeof call.name === 'string' && call.name !== ''
-          ? call.name
-          : (typeof call.call?.name === 'string' && call.call.name !== '' ? call.call.name : '工具')
-        let durationMs = null
-        if (isResult && nativeIsNumber(call.callTime) && nativeIsNumber(call.time)) {
-          durationMs = Math.max(0, call.time - call.callTime)
-        }
-        const resultText = isResult ? nativeBlockText(call.content) : ''
-        const text = isResult
-          ? (resultText.trim() !== '' ? resultText : (call.isError === true ? '工具调用失败（没有文本结果）' : '（没有文本结果）'))
-          : (typeof call.argsRaw === 'string' && call.argsRaw !== '' ? call.argsRaw : '等待结果…')
-        rows.push({
-          key: `tool-${depth}-${call.callId ?? name}-${rows.length}`,
-          kind: 'tool', depth, label: isResult ? (call.isError === true ? '工具失败' : '工具') : '工具（进行中）',
-          title: name, text, time: call.time ?? null, durationMs,
-          error: isResult && call.isError === true,
-          meta: isResult ? (call.isError === true ? '调用失败' : '调用完成') : '等待结果',
-        })
-        if (Array.isArray(call.subCalls)) for (const sub of call.subCalls) pushTool(sub, depth + 1)
-      }
-      const nodes = Array.isArray(trajectory.eventNodes) ? trajectory.eventNodes : []
-      for (const node of nodes) {
-        if (!node || typeof node !== 'object') continue
-        if (node.kind === 'user' || node.kind === 'steering' || node.kind === 'context') {
-          const label = node.kind === 'user' ? '用户' : node.kind === 'steering' ? '用户补充' : '上下文'
-          rows.push({
-            key: `node-${node.seq}`, kind: node.kind === 'user' ? 'input' : node.kind, depth: 0, label,
-            title: '', text: nativeBlockText(node.content) || '（没有文本内容）', time: node.time ?? null,
-            durationMs: null, error: false, meta: '',
-          })
-          continue
-        }
-        if (node.kind === 'assistant') {
-          const text = nativeBlocksSummary(node.blocks)
-          if (text.trim() === '') continue
-          let durationMs = null
-          const timing = node.timing
-          if (timing && nativeIsNumber(timing.stepStartTime) && nativeIsNumber(timing.completedTime)) {
-            durationMs = Math.max(0, timing.completedTime - timing.stepStartTime)
-          }
-          const meta = [`第 ${node.turn} 轮`, `步骤 ${node.step}`]
-          if (node.usage && typeof node.usage === 'object') {
-            const contextTokens = nativeUsageContext(node.usage)
-            if (nativeIsNumber(contextTokens)) meta.push(`上下文 ${formatNativeTokens(contextTokens)}`)
-            if (nativeIsNumber(node.usage.outputTokens)) meta.push(`输出 ${formatNativeTokens(node.usage.outputTokens)}`)
-          }
-          rows.push({
-            key: `node-${node.seq}`, kind: 'assistant', depth: 0,
-            label: node.interrupted === true ? '助手（已停止）' : '助手', title: '', text, time: node.time ?? null,
-            durationMs, error: node.interrupted === true, meta: meta.join(' · '),
-          })
-          continue
-        }
-        if (node.kind === 'tool-result') { pushTool(node, 0); continue }
-        if (node.kind === 'turn-error') {
-          rows.push({
-            key: `node-${node.seq}`, kind: 'error', depth: 0, label: '错误', title: node.code ?? '',
-            text: node.message || node.code || '这一轮执行失败', time: node.time ?? null, durationMs: null,
-            error: true, meta: `第 ${node.turn} 轮`,
-          })
-          continue
-        }
-        if (node.kind === 'turn-max-tokens') {
-          rows.push({
-            key: `node-${node.seq}`, kind: 'notice', depth: 0, label: '达到上限', title: '',
-            text: '这一轮达到输出 token 上限。', time: node.time ?? null, durationMs: null, error: false,
-            meta: `第 ${node.turn} 轮`,
-          })
-          continue
-        }
-        if (node.kind === 'model-retry') {
-          rows.push({
-            key: `node-${node.seq}`, kind: 'notice', depth: 0, label: '模型重试', title: '',
-            text: `重试状态：${node.retryState ?? 'scheduled'}`, time: node.time ?? null, durationMs: null,
-            error: false, meta: '',
-          })
-          continue
-        }
-        if (node.kind === 'compaction') {
-          rows.push({
-            key: `node-${node.seq}`, kind: 'notice', depth: 0, label: '上下文压缩', title: '',
-            text: '会话历史在这里被压缩，原始记录仍保留在上方。', time: node.time ?? null, durationMs: null,
-            error: false, meta: '',
-          })
-          continue
-        }
-        if (node.kind === 'command') {
-          rows.push({
-            key: `node-${node.seq}`, kind: 'notice', depth: 0, label: '命令', title: node.name ?? '',
-            text: `${node.name ?? ''}${node.args ?? ''}`.trim() || '（命令）', time: node.time ?? null,
-            durationMs: null, error: node.outcome?.kind === 'error',
-            meta: node.outcome ? (node.outcome.kind === 'success' ? '执行成功' : '执行失败') : '执行中',
-          })
-          continue
-        }
-        if (node.kind === 'unknown') {
-          rows.push({
-            key: `node-${node.seq}`, kind: 'notice', depth: 0, label: '事件', title: node.type ?? '',
-            text: '（未知的会话事件）', time: node.time ?? null, durationMs: null, error: false, meta: '',
-          })
-        }
-      }
-      const partial = trajectory.partial
-      if (partial && typeof partial === 'object') {
-        const text = nativeBlocksSummary(partial.blocks) || '正在生成回复…'
-        rows.push({
-          key: 'trajectory-partial', kind: 'assistant', depth: 0, label: '助手（正在生成）', title: '',
-          text, time: partial.timing?.stepStartTime ?? null, durationMs: null, error: false,
-          meta: `第 ${partial.turn} 轮 · 步骤 ${partial.step}`,
-        })
-      }
-      const runningCalls = Array.isArray(trajectory.runningCalls) ? trajectory.runningCalls : []
-      for (const call of runningCalls) pushTool(call, 0)
-      return rows
-    }
-    const NATIVE_STAT_COLUMNS = [
-      { key: 'context', label: '上下文', title: '该步 usage 的输入词数 + 缓存读 + 缓存写' },
-      { key: 'output', label: '输出', title: '该步 usage 的输出词数' },
-      { key: 'cache', label: '缓存命中', title: '缓存读 ÷（输入 + 缓存读 + 缓存写）：提示词里命中缓存的比例' },
-      { key: 'ttft', label: '首 token', title: '步开始到第一个输出片段（TTFT）' },
-      { key: 'model', label: '模型用时', title: '步开始到收到完整回复（含首 token 延迟）' },
-      { key: 'tps', label: '输出速度', title: '输出词数 ÷ 生成秒数（TPS，tok/s）' },
-      { key: 'tool', label: '工具用时', title: '该步内每次工具调用到拿到结果的耗时之和；还没有结果的调用不计' },
-      { key: 'wall', label: '总用时', title: '该步或该轮从开始到结束的总墙钟时间' },
-    ]
 
     function VoiceLoopDock(props) {
           const { t } = props
@@ -3477,15 +3192,13 @@ window.__ModuleLoader__.load({
           const [historyLoadingMore, setHistoryLoadingMore] = React.useState(false)
           const [historyMoreError, setHistoryMoreError] = React.useState('')
           const [historyTab, setHistoryTab] = React.useState('conversation')
-          const [historyExpandedTurns, setHistoryExpandedTurns] = React.useState({})
           const [nativeSession, setNativeSession] = React.useState(NATIVE_SESSION_IDLE)
           const [nativeSessionNonce, setNativeSessionNonce] = React.useState(0)
           const nativeNeeded = historyOpen && historyTab !== 'conversation'
+          const nativeRuntimeRef = React.useRef(NATIVE_RUNTIME_EMPTY)
           const dockRef = React.useRef(null)
           const menuRef = React.useRef(null)
           const historyListRef = React.useRef(null)
-          const nativeStatsScrollRef = React.useRef(null)
-          const nativeStatsAutoScrolledRef = React.useRef(false)
           const historyLoadingMoreRef = React.useRef(false)
           const historyKeyOf = (message) => `${message.sessionId ?? ''}:${message.role}:${message.messageId ?? `seq:${message.seq ?? message.time}`}`
           const historyCompareDesc = (left, right) => {
@@ -3595,12 +3308,8 @@ window.__ModuleLoader__.load({
             let cancelled = false
             let reference = null
             let unsubscribeSession = null
-            let unsubscribeStats = null
-            let unsubscribeTrajectory = null
             let paging = false
             const releaseAll = () => {
-              if (unsubscribeStats) { try { unsubscribeStats() } catch {} unsubscribeStats = null }
-              if (unsubscribeTrajectory) { try { unsubscribeTrajectory() } catch {} unsubscribeTrajectory = null }
               if (unsubscribeSession) { try { unsubscribeSession() } catch {} unsubscribeSession = null }
               if (reference) { try { reference.release() } catch {} reference = null }
             }
@@ -3612,6 +3321,7 @@ window.__ModuleLoader__.load({
               try { return ctx[serviceName] } catch { return undefined }
             }
             const start = async () => {
+              nativeRuntimeRef.current = NATIVE_RUNTIME_EMPTY
               setNativeSession({
                 ...NATIVE_SESSION_IDLE, available: { ...NATIVE_SESSION_IDLE.available },
               })
@@ -3632,14 +3342,15 @@ window.__ModuleLoader__.load({
                   || !uiConversation || typeof uiConversation.binding !== 'function') {
                   throw new Error('当前 DSH 版本不支持读取原生会话轨迹与统计')
                 }
-                const available = { stats: false, trajectory: false }
+                const viewEntries = { stats: null, trajectory: null }
                 try {
                   for (const entry of ctx.slots.entries('conversation.view')) {
                     const entryId = entry?.options?.id ?? entry?.id
-                    if (entryId === 'stats') available.stats = true
-                    if (entryId === 'trajectory') available.trajectory = true
+                    if (entryId === 'stats') viewEntries.stats = entry
+                    if (entryId === 'trajectory') viewEntries.trajectory = entry
                   }
                 } catch {}
+                const available = { stats: viewEntries.stats !== null, trajectory: viewEntries.trajectory !== null }
                 reference = sessions.retain(result.sessionId, {
                   source: 'controllerOperation', facets: { conversation: true },
                 })
@@ -3650,16 +3361,41 @@ window.__ModuleLoader__.load({
                 const conversation = uiConversation.binding(binding)
                 if (available.stats) { try { conversation.activate('stats') } catch {} }
                 if (available.trajectory) { try { conversation.activate('trajectory') } catch {} }
-                const statsSource = available.stats ? conversation.target('stats') : null
                 const trajectorySource = available.trajectory ? conversation.target('trajectory') : null
+                const makeViewRuntime = (entry, label) => {
+                  if (!entry) return null
+                  try {
+                    const injected = typeof entry.inject === 'function' ? (entry.inject(result.sessionId) || {}) : {}
+                    let t = (key) => key
+                    if (entry.locale) {
+                      if (!ctx.locale || typeof ctx.locale.bind !== 'function') throw new Error('缺少本地化服务')
+                      t = ctx.locale.bind(entry.locale)
+                    }
+                    return { component: entry.component, injected, t }
+                  } catch (error) {
+                    throw new Error(`准备 DSH 原生${label}视图失败：${errorMessage(error)}`)
+                  }
+                }
+                nativeRuntimeRef.current = {
+                  session,
+                  trajectorySource,
+                  projectionSources: {
+                    sessionStats: typeof session.projections?.faceOf === 'function'
+                      ? session.projections.faceOf('sessionStats')
+                      : undefined,
+                    tokenUsage: typeof session.projections?.faceOf === 'function'
+                      ? session.projections.faceOf('tokenUsage')
+                      : undefined,
+                  },
+                  views: {
+                    trajectory: makeViewRuntime(viewEntries.trajectory, '轨迹'),
+                    stats: makeViewRuntime(viewEntries.stats, '统计'),
+                  },
+                }
                 paging = session.getSnapshot().hasMore === true
                 const publish = () => {
                   if (cancelled) return
                   const snap = session.getSnapshot()
-                  let stats = null
-                  let trajectory = null
-                  try { stats = statsSource ? statsSource.getSnapshot() ?? null : null } catch {}
-                  try { trajectory = trajectorySource ? trajectorySource.getSnapshot() ?? null : null } catch {}
                   let status = paging ? 'loading' : 'ready'
                   let error = ''
                   if (snap.openState === 'error') {
@@ -3669,7 +3405,7 @@ window.__ModuleLoader__.load({
                     status = 'loading'
                   }
                   setNativeSession({
-                    status, sessionId: result.sessionId, error, session: snap, stats, trajectory,
+                    status, sessionId: result.sessionId, error,
                     available: { ...available },
                     partialError: snap.historyLoadStatus === 'error'
                       ? '加载更早的会话记录失败，当前仅显示已读取的部分。'
@@ -3677,8 +3413,6 @@ window.__ModuleLoader__.load({
                   })
                 }
                 unsubscribeSession = session.subscribe(publish)
-                if (statsSource) unsubscribeStats = statsSource.subscribe(publish)
-                if (trajectorySource) unsubscribeTrajectory = trajectorySource.subscribe(publish)
                 publish()
                 if (available.stats || available.trajectory) {
                   for (let page = 0; page < 200 && !cancelled; page++) {
@@ -3694,9 +3428,11 @@ window.__ModuleLoader__.load({
                 }
                 paging = false
                 publish()
+                if (unsubscribeSession) { try { unsubscribeSession() } catch {} unsubscribeSession = null }
               } catch (error) {
                 if (cancelled) return
                 releaseAll()
+                nativeRuntimeRef.current = NATIVE_RUNTIME_EMPTY
                 setNativeSession({
                   ...NATIVE_SESSION_IDLE, status: 'error', error: errorMessage(error),
                   available: { ...NATIVE_SESSION_IDLE.available },
@@ -3707,22 +3443,9 @@ window.__ModuleLoader__.load({
             return () => {
               cancelled = true
               releaseAll()
+              nativeRuntimeRef.current = NATIVE_RUNTIME_EMPTY
             }
           }, [nativeNeeded, nativeSessionNonce])
-
-          React.useEffect(() => {
-            if (!nativeNeeded) {
-              nativeStatsAutoScrolledRef.current = false
-              return
-            }
-            if (historyTab !== 'stats' || nativeSession.status !== 'ready' || !nativeSession.stats) return
-            if (nativeStatsAutoScrolledRef.current) return
-            nativeStatsAutoScrolledRef.current = true
-            window.setTimeout(() => {
-              const el = nativeStatsScrollRef.current
-              if (el) el.scrollTop = el.scrollHeight
-            }, 0)
-          }, [nativeNeeded, historyTab, nativeSession.status, nativeSession.stats])
 
           let text = ''
           let kind = 'working'
@@ -3854,7 +3577,6 @@ window.__ModuleLoader__.load({
             setMenuOpen(false)
             setHistoryTab('conversation')
             setHistoryData(null)
-            setHistoryExpandedTurns({})
             setNativeSession({
               ...NATIVE_SESSION_IDLE, available: { ...NATIVE_SESSION_IDLE.available },
             })
@@ -4144,172 +3866,39 @@ window.__ModuleLoader__.load({
           const nativeWarning = nativeSession.partialError
             ? h('div', { className: 'dsh-vl-native-warning', role: 'status' }, nativeSession.partialError)
             : null
-          const trajectoryRows = nativeTrajectoryRows(nativeSession.trajectory)
-          const trajectoryTurnSet = new Set()
-          for (const node of (Array.isArray(nativeSession.trajectory?.eventNodes) ? nativeSession.trajectory.eventNodes : [])) {
-            if (nativeIsNumber(node?.turn)) trajectoryTurnSet.add(node.turn)
+          const renderNativeView = (kind) => {
+            const runtime = nativeRuntimeRef.current
+            const viewRuntime = runtime && runtime.views ? runtime.views[kind] : null
+            if (!viewRuntime || !runtime.session) return null
+            return h(NativeConversationView, {
+              key: kind,
+              runtime: viewRuntime,
+              session: runtime.session,
+              sessionId: nativeSession.sessionId,
+              trajectorySource: runtime.trajectorySource,
+              projectionSources: runtime.projectionSources,
+            })
           }
-          for (const turn of (Array.isArray(nativeSession.stats?.turns) ? nativeSession.stats.turns : [])) {
-            if (nativeIsNumber(turn?.turn)) trajectoryTurnSet.add(turn.turn)
-          }
-          const trajectoryMeta = `语音助手会话轨迹 · ${trajectoryTurnSet.size} 轮 · ${trajectoryRows.length} 条事件`
-          const renderNativeTraceRow = (row) => h('div', {
-            key: row.key, role: 'listitem', className: 'dsh-vl-native-trace-row',
-            'data-kind': row.kind, 'data-depth': row.depth || 0,
-            style: row.depth > 0 ? { marginLeft: `${Math.min(row.depth, 6) * 16}px` } : undefined,
-          },
-            h('div', { className: 'dsh-vl-native-trace-head' },
-              h('span', { className: 'dsh-vl-native-trace-label' }, row.label),
-              row.title ? h('span', { className: 'dsh-vl-native-trace-title' }, row.title) : null,
-              row.error ? h('span', { className: 'dsh-vl-native-trace-error' }, '失败') : null,
-              h('span', { className: 'dsh-vl-native-trace-time' }, formatHistoryTime(row.time)),
-              row.durationMs !== null && row.durationMs !== undefined
-                ? h('span', { className: 'dsh-vl-native-trace-duration' }, `耗时 ${formatNativeMs(row.durationMs)}`)
-                : null,
-            ),
-            row.meta ? h('div', { className: 'dsh-vl-native-trace-meta' }, row.meta) : null,
-            h('div', { className: 'dsh-vl-native-trace-text' }, row.text),
-          )
-          const traceBody = nativePanelStateView('trajectory',
-            '正在读取语音助手会话的原生轨迹…',
-            '语音助手还没有直接对话的隐藏会话。直接对语音助手提问后，这里会显示它在 DSH 会话里的原始轨迹。')
-            ?? (trajectoryRows.length === 0
-              ? h('div', { className: 'dsh-vl-history-status' }, '语音助手隐藏会话里还没有可以显示的轨迹事件。')
-              : h('div', { className: 'dsh-vl-native-trace-list', role: 'list', 'aria-label': '语音助手会话轨迹' },
-                  ...trajectoryRows.map(renderNativeTraceRow)))
+          const renderNativeBody = (kind, stateView, preparingText) => stateView
+            ?? h('div', { className: 'dsh-vl-native-view-host' },
+              renderNativeView(kind) ?? h('div', { className: 'dsh-vl-history-status' }, preparingText))
           const tracePanel = h('div', {
             className: 'dsh-vl-history-tab-panel', role: 'tabpanel',
             id: 'dsh-vl-history-panel-trace', 'aria-labelledby': 'dsh-vl-history-tab-trace',
           },
-            h('div', { className: 'dsh-vl-history-meta' }, trajectoryMeta),
             nativeWarning,
-            traceBody,
+            renderNativeBody('trajectory', nativePanelStateView('trajectory',
+              '正在读取语音助手会话的原生轨迹…',
+              '语音助手还没有直接对话的隐藏会话。直接对语音助手提问后，这里会显示它在 DSH 会话里的原生轨迹。'), '正在准备 DSH 原生轨迹视图…'),
           )
-          const statsTurns = Array.isArray(nativeSession.stats?.turns) ? nativeSession.stats.turns : []
-          const statsStepCount = nativeIsNumber(nativeSession.stats?.stepCount)
-            ? nativeSession.stats.stepCount
-            : statsTurns.reduce((sum, turn) => sum + (Array.isArray(turn.steps) ? turn.steps.length : 0), 0)
-          const statsTotals = nativeAggregateTotals(statsTurns)
-          const latestStatsTurn = statsTurns.length > 0 ? statsTurns[statsTurns.length - 1].turn : null
-          const statsTurnOpen = (turnNumber) => {
-            if (Object.prototype.hasOwnProperty.call(historyExpandedTurns, turnNumber)) {
-              return historyExpandedTurns[turnNumber] === true
-            }
-            return turnNumber === latestStatsTurn
-          }
-          const allStatsTurnsOpen = statsTurns.length > 0 && statsTurns.every((turn) => statsTurnOpen(turn.turn))
-          const toggleStatsTurn = (turnNumber) => {
-            setHistoryExpandedTurns((previous) => ({
-              ...previous,
-              [turnNumber]: !(Object.prototype.hasOwnProperty.call(previous, turnNumber)
-                ? previous[turnNumber] === true
-                : turnNumber === latestStatsTurn),
-            }))
-          }
-          const toggleAllStatsTurns = () => {
-            setHistoryExpandedTurns(Object.fromEntries(statsTurns.map((turn) => [turn.turn, !allStatsTurnsOpen])))
-          }
-          const renderStatCells = (metrics) => [
-            h('td', {
-              key: 'context', className: 'dsh-vl-native-stat-num',
-              title: nativeIsNumber(metrics.context) ? `${formatNativeTokens(metrics.context)} tokens` : undefined,
-            }, formatNativeTokensShort(metrics.context)),
-            h('td', {
-              key: 'output', className: 'dsh-vl-native-stat-num',
-              title: nativeIsNumber(metrics.output) ? `${formatNativeTokens(metrics.output)} tokens` : undefined,
-            }, formatNativeTokensShort(metrics.output)),
-            h('td', { key: 'cache', className: 'dsh-vl-native-stat-num' }, formatNativePercent(metrics.cacheHit)),
-            h('td', { key: 'ttft', className: 'dsh-vl-native-stat-num' }, formatNativeMs(metrics.ttft)),
-            h('td', { key: 'model', className: 'dsh-vl-native-stat-num' }, formatNativeMs(metrics.model)),
-            h('td', { key: 'tps', className: 'dsh-vl-native-stat-num' }, formatNativeTps(metrics.tps)),
-            h('td', { key: 'tool', className: 'dsh-vl-native-stat-num' }, formatNativeMs(metrics.tool)),
-            h('td', { key: 'wall', className: 'dsh-vl-native-stat-num' }, formatNativeMs(metrics.wall)),
-          ]
-          const statsRows = []
-          for (const turn of statsTurns) {
-            const open = statsTurnOpen(turn.turn)
-            const execution = nativeExecutionText(turn)
-            statsRows.push(h('tr', {
-              key: `turn-${turn.turn}`, 'data-turn': turn.turn, className: 'dsh-vl-native-stat-row',
-            },
-              h('td', { className: 'dsh-vl-native-stat-scope' },
-                h('button', {
-                  type: 'button', className: 'dsh-vl-native-stat-toggle',
-                  'aria-expanded': open,
-                  title: open ? '折叠这一轮的步骤' : '展开这一轮的步骤',
-                  onClick: () => toggleStatsTurn(turn.turn),
-                },
-                  h('span', { className: 'dsh-vl-native-stat-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
-                  `第 ${turn.turn} 轮`,
-                ),
-                turn.running === true ? h('span', { className: 'dsh-vl-native-stat-running' }, '运行中') : null,
-              ),
-              h('td', { className: 'dsh-vl-native-stat-prompt', title: typeof turn.prompt === 'string' ? turn.prompt : '' },
-                typeof turn.prompt === 'string' && turn.prompt !== '' ? turn.prompt : nativeDASH),
-              h('td', { className: 'dsh-vl-native-stat-did', title: execution }, execution),
-              ...renderStatCells(turn),
-            ))
-            if (!open) continue
-            const steps = Array.isArray(turn.steps) ? turn.steps : []
-            for (const step of steps) {
-              const stepExecution = nativeExecutionText(step)
-              statsRows.push(h('tr', {
-                key: `step-${turn.turn}-${step.step}`, className: 'dsh-vl-native-stat-step',
-              },
-                h('td', { className: 'dsh-vl-native-stat-scope' },
-                  h('span', { className: 'dsh-vl-native-step-scope' }, `步骤 ${step.step}`),
-                ),
-                h('td', { className: 'dsh-vl-native-stat-time' }, formatNativeStepClock(step.startTime)),
-                h('td', { className: 'dsh-vl-native-stat-did', title: stepExecution }, stepExecution),
-                ...renderStatCells(step),
-              ))
-            }
-          }
-          const statsMeta = `语音助手会话统计 · ${statsTurns.length} 轮 · ${statsStepCount} 步`
-          const statsStateView = nativePanelStateView('stats',
-            '正在读取语音助手会话的原生统计…',
-            '语音助手还没有直接对话的隐藏会话。直接对语音助手提问后，这里会显示它在 DSH 会话里的 token、缓存、耗时和工具统计。')
-          const statsBody = statsStateView
-            ?? (statsTurns.length === 0
-              ? h('div', { className: 'dsh-vl-history-status' }, '语音助手隐藏会话里还没有可以测量的步骤。')
-              : h('div', { className: 'dsh-vl-native-stats-panel' },
-                  h('div', { className: 'dsh-vl-native-stats-bar' },
-                    h('span', { className: 'dsh-vl-native-stats-note' },
-                      `轮次行是该轮的合计，展开可查看每一步。共 ${statsTurns.length} 轮 / ${statsStepCount} 步。`),
-                    h('button', {
-                      type: 'button', className: 'dsh-vl-history-more-btn',
-                      onClick: toggleAllStatsTurns,
-                    }, allStatsTurnsOpen ? '折叠全部' : '展开全部'),
-                  ),
-                  h('div', {
-                    className: 'dsh-vl-native-stats-scroll', ref: nativeStatsScrollRef, role: 'region', tabIndex: 0,
-                    'aria-label': '语音助手会话统计',
-                  },
-                    h('table', { className: 'dsh-vl-native-stats-table', 'aria-label': '语音助手会话统计' },
-                      h('thead', null, h('tr', null,
-                        h('th', { className: 'dsh-vl-native-stat-left' }, '轮次 / 步骤'),
-                        h('th', { className: 'dsh-vl-native-stat-left' }, '触发'),
-                        h('th', { className: 'dsh-vl-native-stat-left' }, '执行内容'),
-                        ...NATIVE_STAT_COLUMNS.map((column) => h('th', {
-                          key: column.key, title: column.title,
-                        }, column.label)),
-                      )),
-                      h('tbody', null, ...statsRows),
-                      h('tfoot', null, h('tr', { className: 'dsh-vl-native-stat-total' },
-                        h('td', { className: 'dsh-vl-native-stat-left', colSpan: 3 },
-                          `合计 · ${statsTotals.turnCount} 轮 / ${statsTotals.stepCount} 步`),
-                        ...renderStatCells(statsTotals),
-                      )),
-                    ),
-                  ),
-                ))
           const statsPanel = h('div', {
             className: 'dsh-vl-history-tab-panel', role: 'tabpanel',
             id: 'dsh-vl-history-panel-stats', 'aria-labelledby': 'dsh-vl-history-tab-stats',
           },
-            h('div', { className: 'dsh-vl-history-meta' }, statsMeta),
             nativeWarning,
-            statsBody,
+            renderNativeBody('stats', nativePanelStateView('stats',
+              '正在读取语音助手会话的原生统计…',
+              '语音助手还没有直接对话的隐藏会话。直接对语音助手提问后，这里会显示它在 DSH 会话里的 token、缓存、耗时和工具统计。'), '正在准备 DSH 原生统计视图…'),
           )
           const historyDialog = historyOpen ? h('div', {
             key: 'history-backdrop', className: 'dsh-vl-settings-backdrop',
