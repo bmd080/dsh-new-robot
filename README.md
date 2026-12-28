@@ -109,7 +109,7 @@
 - 采集与播放共用一个 `AudioContext`。所有助手声音（语音流、朗读、通知、提示音）都经过共享 `master` 增益节点，再连到 `destination`；`master` 的输出同时作为 AEC 的 far-end 参考信号。
 - `WakeEngine` 用 `vendor/aec/processor.js`（AudioWorklet）把麦克风（input 0）和播放参考（input 1）送给 vendor 的 WebRTC AEC3 WASM（`@ai-ecoverse/wasm-webrtc-audio-processing`，BSD-3-Clause/Apache-2.0，许可文件见 `vendor/aec/`）。原始麦克风关闭浏览器 AEC/NS/AGC，由 AEC3 做回声消除、噪声抑制与 VAD；AEC3 处理后的音频才进入唤醒/VAD/转写。
 - 宿主提供静态路由 `/api/voice-loop/aec/{processor.js,webrtc-aec.js,webrtc-audio-processing.wasm}`。AEC 不可用（加载失败等）自动回退到浏览器 `echoCancellation: true` 路径，语音功能不中断。
-- `erleDb`/`delayMs` 统计每约 0.2 秒从 Worklet 回传，控制器节流更新到状态；设置弹窗标题下显示「音频处理：WebRTC AEC3 实时回声消除 · ERLE x dB · 回声延迟估计 y ms」或浏览器回退状态。
+- `erleDb`/`delayMs` 统计每约 0.2 秒从 Worklet 回传，控制器节流更新到状态；设置弹窗标题下显示「音频处理：实时回声消除 · ERLE x dB · 回声延迟估计 y ms」或浏览器回退状态。
 
 ### 智能停止（不是起音即停）
 - `WakeEngine` 在命令模式（朗读直接对话回复期间）仍按帧上报 `onSpeechActive(totalMs)`。控制器先**压低播放音量**（`setPlaybackDuck(0.28)`，约 35ms，不停止播放）；同时唤醒引擎在语音持续期间每约 650ms 用当前累积音频做一次**部分转写**（`schedulePartial` → `onPartialTranscript`）。

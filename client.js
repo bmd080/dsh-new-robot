@@ -3324,7 +3324,7 @@ window.__ModuleLoader__.load({
             ),
             h('div', { className: 'dsh-vl-history-meta', style: { margin: '2px 0 6px' } },
               `音频处理：${state.aecMode === 'aec3'
-                ? 'WebRTC AEC3 实时回声消除'
+                ? '实时回声消除'
                 : state.aecMode === 'browser'
                   ? '浏览器回声消除（回退）'
                   : '正在初始化…'}`

@@ -116,7 +116,7 @@ The concise user guide is [docs/USAGE.md](docs/USAGE.md) (Chinese: [docs/USAGE.z
 - Capture and playback share one `AudioContext`. All assistant sounds (speech streams, read-aloud, notifications, and chimes) pass through a shared `master` gain node before `destination`; the `master` output is also the far-end reference for AEC.
 - `WakeEngine` loads `vendor/aec/processor.js` as an AudioWorklet and feeds the microphone (input 0) plus playback reference (input 1) to the vendored WebRTC AEC3 WASM (`@ai-ecoverse/wasm-webrtc-audio-processing`, BSD-3-Clause / Apache-2.0; licenses in `vendor/aec/`). Browser AEC/NS/AGC is disabled on the raw microphone; AEC3 handles echo cancellation, noise suppression, and VAD. Only AEC3-processed audio reaches wake-word detection and transcription.
 - The Host serves `/api/voice-loop/aec/{processor.js,webrtc-aec.js,webrtc-audio-processing.wasm}`. If AEC is unavailable (for example, module load failure), the plugin falls back to the browser's `echoCancellation: true` path without interrupting voice features.
-- `erleDb` and `delayMs` arrive from the Worklet about every 0.2 seconds; the controller throttles status updates. The settings dialog shows the active mode and metrics, for example `WebRTC AEC3 … · ERLE 0.2 dB · echo delay estimate 8 ms`.
+- `erleDb` and `delayMs` arrive from the Worklet about every 0.2 seconds; the controller throttles status updates. The settings dialog shows the active mode and metrics, for example `real-time echo cancellation · ERLE 0.2 dB · echo delay estimate 8 ms`.
 
 ### Smart stopping (not stop-on-any-sound)
 
