@@ -909,7 +909,7 @@ window.__ModuleLoader__.load({
           }
           for (const track of stream.getAudioTracks()) {
             track.addEventListener('ended', () => {
-              if (!this.stopped) this.controller.onWakeProblem('the microphone was disconnected')
+              if (!this.stopped) this.controller.onWakeMicrophoneLost()
             }, { once: true })
           }
           this.running = true
@@ -1236,6 +1236,7 @@ window.__ModuleLoader__.load({
         this.wakeStarting = false
         this.wakeBlocked = false
         this.awakeTimer = null
+        this.wakeRecoveryTimer = null
         this.ackAbort = null
         this.ackPlayer = null
         this.ackToken = 0
@@ -1336,6 +1337,10 @@ window.__ModuleLoader__.load({
       start() {
         window.addEventListener('focus', this.windowFocus)
         document.addEventListener('visibilitychange', this.onVisibility)
+        if (typeof navigator !== 'undefined' && navigator.mediaDevices
+          && typeof navigator.mediaDevices.addEventListener === 'function') {
+          navigator.mediaDevices.addEventListener('devicechange', this.onDeviceChange)
+        }
       }
 
       dispose() {
@@ -1344,6 +1349,10 @@ window.__ModuleLoader__.load({
         this.enrollment = null
         window.removeEventListener('focus', this.windowFocus)
         document.removeEventListener('visibilitychange', this.onVisibility)
+        if (typeof navigator !== 'undefined' && navigator.mediaDevices
+          && typeof navigator.mediaDevices.removeEventListener === 'function') {
+          navigator.mediaDevices.removeEventListener('devicechange', this.onDeviceChange)
+        }
         this.generation += 1
         this.clearTimers()
         this.flowAbort?.abort()
@@ -1363,10 +1372,12 @@ window.__ModuleLoader__.load({
         if (this.waitTimer !== null) clearTimeout(this.waitTimer)
         if (this.connectionGrace !== null) clearTimeout(this.connectionGrace)
         if (this.awakeTimer !== null) clearTimeout(this.awakeTimer)
+        if (this.wakeRecoveryTimer !== null) clearTimeout(this.wakeRecoveryTimer)
         this.recordingTimer = null
         this.waitTimer = null
         this.connectionGrace = null
         this.awakeTimer = null
+        this.wakeRecoveryTimer = null
       }
 
       stopAwakeTimer() {
@@ -1587,7 +1598,13 @@ window.__ModuleLoader__.load({
             return
           }
           this.wake = engine
-          this.setState({ wakeState: 'watching' })
+          const wakeNotice = this.state.notice?.key
+          this.setState({
+            wakeState: 'watching',
+            ...(wakeNotice === 'notice.wakeFailed' || wakeNotice === 'notice.wakeUnavailable'
+              ? { notice: null }
+              : {}),
+          })
           if (this.state.phase === 'idle') {
             if (this.state.followUp) this.startAwakeTimer()
           } else {
@@ -2359,6 +2376,44 @@ window.__ModuleLoader__.load({
         }
         void this.startWakeAck(this.replyVoice || '', command, this.routeTitle || '', this.followUpLanguage)
         this.beginWakeSubmission(command, this.followUpLanguage)
+      }
+
+      scheduleWakeRecovery(delay = 250) {
+        if (this.wakeRecoveryTimer !== null) clearTimeout(this.wakeRecoveryTimer)
+        this.wakeRecoveryTimer = setTimeout(() => {
+          this.wakeRecoveryTimer = null
+          if (this.disposed || !this.attachment || this.state.voiceControl === false) return
+          if (!this.wakeListeningPhase()) return
+          if (this.wakeStarting) { this.scheduleWakeRecovery(250); return }
+          this.wakeBlocked = false
+          this.maybeStartWake()
+        }, delay)
+      }
+
+      onWakeMicrophoneLost() {
+        if (this.disposed || !this.attachment) return
+        this.stopAwakeTimer()
+        this.stopWake()
+        this.wakeBlocked = false
+        const wakeNotice = this.state.notice?.key
+        this.setState({
+          wakeState: 'starting',
+          ...(wakeNotice === 'notice.wakeFailed' || wakeNotice === 'notice.wakeUnavailable'
+            ? { notice: null }
+            : {}),
+        })
+        this.scheduleWakeRecovery(150)
+      }
+
+      onDeviceChange = () => {
+        if (this.disposed || !this.attachment || this.state.voiceControl === false) return
+        const tracks = this.wake?.stream?.getAudioTracks?.() ?? []
+        const trackEnded = tracks.some((track) => track.readyState === 'ended')
+        const wakeFailed = this.state.wakeState === 'error'
+        if (!trackEnded && this.wake !== null && !wakeFailed) return
+        if (this.wake !== null) this.stopWake()
+        this.wakeBlocked = false
+        this.scheduleWakeRecovery(250)
       }
 
       onWakeProblem(message) {
