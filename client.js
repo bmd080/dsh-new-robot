@@ -1228,7 +1228,10 @@ window.__ModuleLoader__.load({
         this.notificationQueue = []
         this.notificationPlaying = false
         this.notificationTimer = null
-        this.windowFocus = () => { this.reportFocus() }
+        this.windowFocus = () => {
+          if (!this.eventSource || this.eventSource.readyState === 2) this.connectEvents()
+          this.reportFocus()
+        }
         this.wake = null
         this.wakeStarting = false
         this.wakeBlocked = false
@@ -2423,7 +2426,8 @@ window.__ModuleLoader__.load({
       connectEvents() {
         if (this.disposed || !this.attachment) return
         const sessionId = this.attachment.sessionId
-        if (this.eventSource !== null && this.eventSourceSession === sessionId) return
+        if (this.eventSource !== null && this.eventSourceSession === sessionId
+          && this.eventSource.readyState !== 2) return
         this.closeEvents()
         this.eventSourceSession = sessionId
         let source
@@ -2491,8 +2495,10 @@ window.__ModuleLoader__.load({
           const ackText = typeof message.ackText === 'string' ? message.ackText : ''
           const previousAckText = this.state.ackText
           const nextVoiceControl = message.voiceControl !== false
+          const connectionNotice = this.state.notice?.key === 'notice.connection'
           this.setState({
             connected: true,
+            ...(connectionNotice ? { notice: null } : {}),
             hotkey: typeof message.hotkey === 'string' && message.hotkey !== '' ? message.hotkey : this.state.hotkey,
             helperReady: message.helperReady === true,
             helperMessage: typeof message.helperMessage === 'string' ? message.helperMessage : null,
